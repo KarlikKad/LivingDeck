@@ -131,6 +131,13 @@ On Windows, run `LivingDeck-Setup-x64.exe` to install LivingDeck for your user;
 it adds a Start Menu shortcut and offers an optional desktop shortcut. The
 portable ZIP can instead be extracted and run without installation.
 
+Scripts should wait for the application they start so LivingDeck can keep its
+window hidden until that application exits. In PowerShell, use
+`Start-Process -FilePath "C:\Path\To\App.exe" -Wait` or invoke the program
+directly with `&`. In batch files, invoke the program directly or use
+`start /wait`. Detached child processes cannot be reliably distinguished from
+the app itself.
+
 For a Debian/Ubuntu package, open the downloaded `.deb` with your software
 installer, or install it from a terminal with `sudo apt install ./livingdeck_*.deb`.
 For Fedora, open the `.rpm` with the software installer, or use

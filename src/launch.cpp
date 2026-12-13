@@ -170,51 +170,15 @@ bool launchApp(const App& app, ChildProcess& childPid, std::string& error) {
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
-    const bool trackDescendants =
-        kind == WindowsTarget::Batch || kind == WindowsTarget::PowerShell;
-    HANDLE processJob = trackDescendants ? CreateJobObjectW(nullptr, nullptr) : nullptr;
-    if (trackDescendants && !processJob) {
-        error = app.target + ": could not create Windows process job (error " +
-                std::to_string(GetLastError()) + ")";
-        return false;
-    }
-    const DWORD creationFlags = CREATE_NEW_PROCESS_GROUP |
-                                (trackDescendants ? CREATE_SUSPENDED : 0);
     if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
-                        creationFlags, nullptr,
+                        CREATE_NEW_PROCESS_GROUP, nullptr,
                         workingDirectory.empty() ? nullptr : workingDirectory.c_str(),
                         &startup, &process)) {
         error = app.target + ": Windows error " + std::to_string(GetLastError());
-        if (processJob) CloseHandle(processJob);
-        return false;
-    }
-    if (trackDescendants && !AssignProcessToJobObject(processJob, process.hProcess)) {
-        const DWORD code = GetLastError();
-        TerminateProcess(process.hProcess, code);
-        CloseHandle(process.hThread);
-        CloseHandle(process.hProcess);
-        CloseHandle(processJob);
-        error = app.target + ": could not track launched processes (Windows error " +
-                std::to_string(code) + ")";
-        return false;
-    }
-    if (trackDescendants && ResumeThread(process.hThread) == static_cast<DWORD>(-1)) {
-        const DWORD code = GetLastError();
-        TerminateProcess(process.hProcess, code);
-        CloseHandle(process.hThread);
-        CloseHandle(process.hProcess);
-        CloseHandle(processJob);
-        error = app.target + ": could not start script (Windows error " +
-                std::to_string(code) + ")";
         return false;
     }
     CloseHandle(process.hThread);
-    if (trackDescendants) {
-        CloseHandle(process.hProcess);
-        childPid = reinterpret_cast<ChildProcess>(processJob);
-    } else {
-        childPid = reinterpret_cast<ChildProcess>(process.hProcess);
-    }
+    childPid = reinterpret_cast<ChildProcess>(process.hProcess);
     return true;
 #else
     std::vector<std::string> argv;
