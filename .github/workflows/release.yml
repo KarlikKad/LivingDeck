@@ -76,206 +76,27 @@ jobs:
             dist/LivingDeck-Windows-x64.zip
             dist/LivingDeck-Setup-x64.exe
 
-  appimage:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build AppImage in Docker
-        run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="$(cat packaging/VERSION)"
-          fi
-          echo "$VERSION" > packaging/VERSION
-          docker build -t livingdeck-appimage-builder \
-            -f packaging/Dockerfile packaging
-          docker run --rm \
-            -u "$(id -u):$(id -g)" \
-            -e HOME=/tmp \
-            -v "$GITHUB_WORKSPACE":/src \
-            livingdeck-appimage-builder \
-            bash /src/packaging/build-in-container.sh
-      - name: Check AppImage contents
-        run: |
-          set -euxo pipefail
-          appimage="$(find dist -maxdepth 1 -name '*.AppImage' -print -quit)"
-          test -n "$appimage"
-          chmod +x "$appimage"
-          docker run --rm \
-            -v "$GITHUB_WORKSPACE/dist":/dist livingdeck-appimage-builder \
-            bash -lc 'set -euxo pipefail; cd /dist; appimage="$(find . -maxdepth 1 -name "*.AppImage" -print -quit)"; env -u APPIMAGE_EXTRACT_AND_RUN "$appimage" --appimage-extract; chmod -R a+rX squashfs-root; ls -l squashfs-root/usr/bin/livingdeck'
-          test -x dist/squashfs-root/usr/bin/livingdeck
-          test -f dist/squashfs-root/usr/share/applications/livingdeck.desktop
-          test -f dist/squashfs-root/usr/share/icons/hicolor/256x256/apps/livingdeck.png
-          test -f dist/squashfs-root/usr/share/metainfo/io.github.KarlikKad.LivingDeck.metainfo.xml
-          LD_LIBRARY_PATH="$PWD/dist/squashfs-root/usr/lib:$PWD/dist/squashfs-root/usr/lib/x86_64-linux-gnu" \
-            ldd dist/squashfs-root/usr/bin/livingdeck | tee /tmp/appimage-dependencies
-          ! grep -q 'not found' /tmp/appimage-dependencies
-      - uses: actions/upload-artifact@v4
-        with:
-          name: appimage
-          path: dist/*.AppImage*
-
-  debian:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build Debian package in Docker
-        run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="$(cat packaging/VERSION)"
-          fi
-          mkdir -p dist
-          docker run --rm \
-            -e VERSION="$VERSION" \
-            -v "$GITHUB_WORKSPACE":/src \
-            debian:bookworm-slim \
-            bash -lc '
-              set -e
-              apt-get update
-              apt-get install -y --no-install-recommends \
-                build-essential cmake ninja-build debhelper libsdl2-dev \
-                libsdl2-image-dev libsdl2-ttf-dev nlohmann-json3-dev
-              cp -a /src /tmp/livingdeck
-              cd /tmp/livingdeck
-              sed -i "1s/([^)]*)/(${VERSION}-1)/" packaging/debian/changelog
-              cp -r packaging/debian debian
-              dpkg-buildpackage -us -uc -b
-              cp /tmp/livingdeck_*.deb /src/dist/
-            '
-      - uses: actions/upload-artifact@v4
-        with:
-          name: debian
-          path: dist/*.deb
-      - name: Check Debian package contents and dependencies
-        run: |
-          package="$(find dist -name '*.deb' -print -quit)"
-          test -n "$package"
-          dpkg-deb --contents "$package" | tee /tmp/deb-contents
-          dpkg-deb --field "$package" Depends | tee /tmp/deb-depends
-          grep -q './usr/bin/livingdeck' /tmp/deb-contents
-          grep -q './usr/share/applications/livingdeck.desktop' /tmp/deb-contents
-          grep -q './usr/share/icons/hicolor/256x256/apps/livingdeck.png' /tmp/deb-contents
-          grep -q './usr/share/metainfo/io.github.KarlikKad.LivingDeck.metainfo.xml' /tmp/deb-contents
-          grep -q 'libsdl2' /tmp/deb-depends
-
-  arch:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build Arch package in Docker
-        run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="$(cat packaging/VERSION)"
-          fi
-          mkdir -p dist
-          tar --exclude=.git --exclude=build --exclude=dist \
-            --transform "s,^,LivingDeck-${VERSION}/," \
-            -czf "dist/livingdeck-${VERSION}.tar.gz" .
-          docker run --rm \
-            -e VERSION="$VERSION" \
-            -v "$GITHUB_WORKSPACE":/src \
-            -w /src/packaging \
-            archlinux:base-devel \
-            bash -lc '
-              set -e
-              pacman -Sy --noconfirm cmake ninja sdl2 sdl2_image sdl2_ttf nlohmann-json
-              sed -i "s/^pkgver=.*/pkgver=${VERSION}/" PKGBUILD
-              sed -i "s|^source=.*|source=(\"livingdeck-\$pkgver.tar.gz\")|" PKGBUILD
-              cp "/src/dist/livingdeck-${VERSION}.tar.gz" .
-              useradd -m builder
-              chown -R builder:builder /src/packaging
-              su builder -c "makepkg --syncdeps --noconfirm --cleanbuild"
-            '
-          cp packaging/livingdeck-[0-9]*.pkg.tar.zst dist/
-          rm "dist/livingdeck-${VERSION}.tar.gz"
-          docker run --rm -v "$GITHUB_WORKSPACE/dist":/dist archlinux:base-devel \
-            bash -lc 'pacman -Qip /dist/*.pkg.tar.zst && pacman -Qlp /dist/*.pkg.tar.zst > /tmp/files && \
-              grep -q "usr/bin/livingdeck" /tmp/files && \
-              grep -q "usr/share/applications/livingdeck.desktop" /tmp/files && \
-              grep -q "usr/share/icons/hicolor/256x256/apps/livingdeck.png" /tmp/files && \
-              grep -q "usr/share/metainfo/io.github.KarlikKad.LivingDeck.metainfo.xml" /tmp/files && \
-              pacman -Qip /dist/*.pkg.tar.zst | grep -qi "sdl2"'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: arch
-          path: dist/*.pkg.tar.zst
-
-  rpm:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build RPM package in Docker
-        run: |
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="$(cat packaging/VERSION)"
-          fi
-          mkdir -p dist
-          docker run --rm \
-            -e VERSION="$VERSION" \
-            -v "$GITHUB_WORKSPACE":/src \
-            fedora:latest \
-            bash -lc '
-              set -e
-              dnf install -y cmake ninja-build gcc-c++ rpm-build SDL2-devel \
-                SDL2_image-devel SDL2_ttf-devel json-devel
-              TOP=/tmp/rpmbuild
-              mkdir -p "$TOP"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS}
-              tar --exclude=.git --exclude=build --exclude=dist \
-                --transform "s,^,livingdeck-${VERSION}/," \
-                -czf "$TOP/SOURCES/livingdeck-${VERSION}.tar.gz" -C /src .
-              sed "s/^Version:.*/Version:        ${VERSION}/" \
-                /src/packaging/livingdeck.spec > "$TOP/SPECS/livingdeck.spec"
-              rpmbuild -ba "$TOP/SPECS/livingdeck.spec" \
-                --define "_topdir $TOP"
-              cp "$TOP"/RPMS/*/livingdeck-[0-9]*.rpm /src/dist/
-            '
-      - name: Check RPM contents and dependencies
-        run: |
-          docker run --rm -v "$GITHUB_WORKSPACE/dist":/dist fedora:latest \
-            bash -lc '
-              set -e
-              rpm="$(find /dist -name "*.rpm" -print -quit)"
-              test -n "$rpm"
-              rpm -qpl "$rpm" | tee /tmp/rpm-files
-              rpm -qpR "$rpm" | tee /tmp/rpm-depends
-              grep -qx "/usr/bin/livingdeck" /tmp/rpm-files
-              grep -qx "/usr/share/applications/livingdeck.desktop" /tmp/rpm-files
-              grep -qx "/usr/share/icons/hicolor/256x256/apps/livingdeck.png" /tmp/rpm-files
-              grep -qx "/usr/share/metainfo/io.github.KarlikKad.LivingDeck.metainfo.xml" /tmp/rpm-files
-              grep -q "SDL2" /tmp/rpm-depends
-            '
-      - uses: actions/upload-artifact@v4
-        with:
-          name: rpm
-          path: dist/*.rpm
-
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [windows, appimage, debian, arch, rpm]
+    needs: [windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
+          name: windows
           path: dist
-          merge-multiple: true
-      - name: Publish GitHub release
+      - name: Publish Windows assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release delete "$GITHUB_REF_NAME" \
-            --repo "$GITHUB_REPOSITORY" \
-            --yes || true
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --repo "$GITHUB_REPOSITORY" \
-            --title "LivingDeck $GITHUB_REF_NAME" \
-            --generate-notes
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/* \
+              --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "LivingDeck $GITHUB_REF_NAME" \
+              --generate-notes
+          fi
