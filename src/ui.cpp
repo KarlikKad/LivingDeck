@@ -112,6 +112,9 @@ const char* typeLabel(AppType t) {
             case AppType::AppImage: return "AppImage";
             case AppType::Flatpak: return "Flatpak";
             case AppType::Snap: return "Snap";
+            case AppType::WindowsShortcut: return "Zástupce";
+            case AppType::WindowsBatch: return "Příkazový skript";
+            case AppType::WindowsPowerShell: return "PowerShell skript";
         }
     }
     switch (t) {
@@ -119,12 +122,16 @@ const char* typeLabel(AppType t) {
         case AppType::AppImage: return "AppImage";
         case AppType::Flatpak:  return "Flatpak";
         case AppType::Snap:     return "Snap";
+        case AppType::WindowsShortcut: return "Shortcut";
+        case AppType::WindowsBatch: return "Command script";
+        case AppType::WindowsPowerShell: return "PowerShell script";
     }
     return "";
 }
 
 #ifdef _WIN32
-const AppType kTypes[] = {AppType::Binary};
+const AppType kTypes[] = {AppType::Binary, AppType::WindowsShortcut, AppType::WindowsBatch,
+                          AppType::WindowsPowerShell};
 #else
 const AppType kTypes[] = {AppType::Binary, AppType::AppImage, AppType::Flatpak, AppType::Snap};
 #endif
@@ -418,6 +425,14 @@ void AppForm::press(Btn b) {
             else if (id == 1) cycleType(1);
             else if (id == 2 && targetPart == 1 && app.type == AppType::AppImage)
                 browser = std::make_unique<FileBrowser>(FileBrowser::Kind::AppImage, app.target);
+#ifdef _WIN32
+            else if (id == 2 && targetPart == 1 && app.type == AppType::WindowsShortcut)
+                browser = std::make_unique<FileBrowser>(FileBrowser::Kind::WindowsShortcut, app.target);
+            else if (id == 2 && targetPart == 1 && app.type == AppType::WindowsBatch)
+                browser = std::make_unique<FileBrowser>(FileBrowser::Kind::WindowsBatch, app.target);
+            else if (id == 2 && targetPart == 1 && app.type == AppType::WindowsPowerShell)
+                browser = std::make_unique<FileBrowser>(FileBrowser::Kind::WindowsPowerShell, app.target);
+#endif
             else if (id == 2 && targetPart == 1 && app.type == AppType::Binary)  // commands found in $PATH
                 picker = std::make_unique<InstalledPicker>(false, scanPathExecutables(), 0, keyboardLayout, true);
             else if (id == 2 && targetPart == 1)                                 // installed Flatpaks / Snaps

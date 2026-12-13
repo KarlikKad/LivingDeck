@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 
-enum class AppType { Binary, AppImage, Flatpak, Snap };
+enum class AppType { Binary, AppImage, Flatpak, Snap, WindowsShortcut, WindowsBatch, WindowsPowerShell };
 
 struct App {
     std::string name;

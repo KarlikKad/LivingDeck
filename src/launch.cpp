@@ -119,16 +119,22 @@ std::vector<std::string> cleanEnvironment() {
 
 bool launchApp(const App& app, ChildProcess& childPid, std::string& error) {
 #ifdef _WIN32
-    if (app.type != AppType::Binary) {
-        error = "This app type is only available on Linux";
-        return false;
-    }
     const std::wstring target = wide(app.target);
     if (target.empty()) {
         error = "Target path is not valid UTF-8";
         return false;
     }
-    const WindowsTarget kind = windowsTarget(app.target);
+    if (app.type == AppType::AppImage || app.type == AppType::Flatpak || app.type == AppType::Snap) {
+        error = "This app type is only available on Linux";
+        return false;
+    }
+    WindowsTarget kind = windowsTarget(app.target);
+    switch (app.type) {
+        case AppType::WindowsShortcut: kind = WindowsTarget::Shortcut; break;
+        case AppType::WindowsBatch: kind = WindowsTarget::Batch; break;
+        case AppType::WindowsPowerShell: kind = WindowsTarget::PowerShell; break;
+        default: break;  // Binary entries keep extension-based dispatch for compatibility.
+    }
     if (kind == WindowsTarget::Shortcut) {
         const std::wstring parameters = quotedArguments(app.args);
         SHELLEXECUTEINFOW info{};
@@ -193,6 +199,11 @@ bool launchApp(const App& app, ChildProcess& childPid, std::string& error) {
         case AppType::Snap:
             argv = {"snap", "run", app.target};
             break;
+        case AppType::WindowsShortcut:
+        case AppType::WindowsBatch:
+        case AppType::WindowsPowerShell:
+            error = "This app type is only available on Windows";
+            return false;
     }
     argv.insert(argv.end(), app.args.begin(), app.args.end());
 

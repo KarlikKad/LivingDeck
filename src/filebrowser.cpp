@@ -79,6 +79,12 @@ void FileBrowser::load(const std::string& dirPath) {
         if (!ok && kind != Kind::Folder) {
             if (kind == Kind::AppImage) ok = endsWithNoCase(name, ".appimage");
             else if (kind == Kind::Image) ok = isImageName(name);
+#ifdef _WIN32
+            else if (kind == Kind::WindowsShortcut) ok = endsWithNoCase(name, ".lnk");
+            else if (kind == Kind::WindowsBatch)
+                ok = endsWithNoCase(name, ".cmd") || endsWithNoCase(name, ".bat");
+            else if (kind == Kind::WindowsPowerShell) ok = endsWithNoCase(name, ".ps1");
+#endif
             else {
 #ifdef _WIN32
                 ok = endsWithNoCase(name, ".exe") || endsWithNoCase(name, ".com") ||
@@ -150,8 +156,11 @@ void FileBrowser::draw(const Gfx& g) const {
     const int first = std::max(0, std::min(sel - visible / 2, count - visible));
 
     drawText(g, kind == Kind::AppImage ? "Choose an AppImage" :
-                  kind == Kind::Image ? "Choose an image" :
-                  kind == Kind::Folder ? "Choose a folder" : "Choose a program",
+                   kind == Kind::Image ? "Choose an image" :
+                   kind == Kind::Folder ? "Choose a folder" :
+                   kind == Kind::WindowsShortcut ? "Choose a shortcut" :
+                   kind == Kind::WindowsBatch ? "Choose a command script" :
+                   kind == Kind::WindowsPowerShell ? "Choose a PowerShell script" : "Choose a program",
              g.w / 2, th, white, true);
 
     std::string shown = dir;  // shorten long paths from the left, on a character boundary

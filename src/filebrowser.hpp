@@ -8,7 +8,7 @@
 // Left/Right = page up/down, X = show hidden files, Y = show all files, Back = cancel.
 class FileBrowser {
 public:
-    enum class Kind { Executable, AppImage, Image, Folder };
+    enum class Kind { Executable, WindowsShortcut, WindowsBatch, WindowsPowerShell, AppImage, Image, Folder };
     FileBrowser(Kind kind, const std::string& startPath);
     void press(Btn b);
     void draw(const Gfx& g) const;

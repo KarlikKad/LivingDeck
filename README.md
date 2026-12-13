@@ -13,7 +13,8 @@ choice is preselected from your system locale. You can also set
 ## Features
 
 - Keyboard and gamepad navigation
-- Binary, AppImage, Flatpak, and Snap applications
+- Binary, AppImage, Flatpak, and Snap applications on Linux
+- Windows programs, `.lnk` shortcuts, `.cmd`/`.bat` files, and `.ps1` scripts
 - Add, edit, and remove apps from inside the launcher
 - Themes, wallpapers, animated GIF/WEBP wallpapers, and slideshow folders
 - App icons and configurable tile layouts

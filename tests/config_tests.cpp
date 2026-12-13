@@ -88,17 +88,23 @@ int main() {
 
         const std::vector<App> roundTrip = {
             App{"Browser", AppType::Flatpak, "org.example.Browser",
-                {"--new-window"}, "/tmp/browser-icon.png"}
+                {"--new-window"}, "/tmp/browser-icon.png"},
+            App{"Shortcut", AppType::WindowsShortcut, "C:/Games/Game.lnk", {}, ""},
+            App{"Batch", AppType::WindowsBatch, "C:/Scripts/start.cmd", {"--test"}, ""},
+            App{"PowerShell", AppType::WindowsPowerShell, "C:/Scripts/run.ps1", {"value"}, ""}
         };
         require(saveApps(roundTrip, error), "valid app config should save: " + error);
         apps.clear();
         require(loadApps(apps, error), "saved app config should reload: " + error);
-        require(apps.size() == 1 && apps[0].name == "Browser" &&
+        require(apps.size() == roundTrip.size() && apps[0].name == "Browser" &&
                 apps[0].type == AppType::Flatpak &&
                 apps[0].target == "org.example.Browser" &&
                 apps[0].args == roundTrip[0].args &&
                 apps[0].icon == roundTrip[0].icon,
                 "saved app fields should survive a JSON round trip");
+        for (size_t i = 1; i < roundTrip.size(); ++i)
+            require(apps[i].type == roundTrip[i].type && apps[i].target == roundTrip[i].target,
+                    "Windows app types should survive a JSON round trip");
 
         const fs::path blockedHome = root / "not-a-directory";
         writeFile(blockedHome, "file");

@@ -20,6 +20,9 @@ const char* typeName(AppType t) {
         case AppType::AppImage: return "appimage";
         case AppType::Flatpak:  return "flatpak";
         case AppType::Snap:     return "snap";
+        case AppType::WindowsShortcut: return "windows-shortcut";
+        case AppType::WindowsBatch: return "windows-batch";
+        case AppType::WindowsPowerShell: return "windows-powershell";
     }
     return "binary";
 }
@@ -29,6 +32,9 @@ bool parseType(const std::string& s, AppType& t) {
     else if (s == "appimage") t = AppType::AppImage;
     else if (s == "flatpak")  t = AppType::Flatpak;
     else if (s == "snap")     t = AppType::Snap;
+    else if (s == "windows-shortcut") t = AppType::WindowsShortcut;
+    else if (s == "windows-batch") t = AppType::WindowsBatch;
+    else if (s == "windows-powershell") t = AppType::WindowsPowerShell;
     else return false;
     return true;
 }
