@@ -502,5 +502,13 @@ void AppForm::draw(const Gfx& g) const {
     }
     if (!message.empty())
         drawText(g, message, g.w / 2, y + (int)rows.size() * rowH + th / 2, SDL_Color{255, 120, 120, 255}, true);
+#ifdef _WIN32
+    if (app.type == AppType::WindowsPowerShell)
+        drawHint(g, "Tip: use Start-Process -Wait so LivingDeck waits for the app to close",
+                 g.w * 9 / 10, g.h - th * 2);
+    else if (app.type == AppType::WindowsBatch)
+        drawHint(g, "Tip: use start /wait or run the program directly so LivingDeck waits for it",
+                 g.w * 9 / 10, g.h - th * 2);
+#endif
     drawHint(g, "A select    Left/Right change option    B cancel", g.w * 9 / 10, g.h - th);
 }
