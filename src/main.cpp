@@ -9,10 +9,12 @@
 #include <cctype>
 #include <cmath>
 #include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <functional>
 #include <fstream>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <set>
 #include <string>
@@ -31,6 +33,7 @@
 #include "settings.hpp"
 #include "theme_loader.hpp"
 #include "textfit.hpp"
+#include "updater.hpp"
 #include "wallpaper.hpp"
 #include "ui.hpp"
 
@@ -305,6 +308,9 @@ int main(int argc, char** argv) {
     WallpaperSettings wallpaper;
     bool settingsBroken = false;
     std::function<void(const std::string&)> setStatusLater;
+    std::future<UpdateCheckResult> updateCheck;
+    std::string updateStatus;
+    std::string updateUrl;
     auto saveSettings = [&]() {
         if (settingsBroken) {
             if (setStatusLater)
@@ -409,6 +415,30 @@ int main(int argc, char** argv) {
     ctx.language = &language;
     ctx.saveSettings = saveSettings;
     ctx.setStatus = setStatus;
+    ctx.updateStatus = &updateStatus;
+    ctx.updateUrl = &updateUrl;
+    ctx.checkUpdates = [&]() {
+        if (updateCheck.valid() &&
+            updateCheck.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            setStatus("An update check is already running");
+            return;
+        }
+        updateUrl.clear();
+        updateStatus = "Checking for updates...";
+        setStatus(updateStatus);
+        updateCheck = std::async(std::launch::async, [] {
+            return checkForUpdate(LIVINGDECK_VERSION);
+        });
+    };
+    ctx.openUpdatePage = [&]() {
+        if (updateUrl.empty()) return;
+#if SDL_VERSION_ATLEAST(2, 0, 14)
+        if (SDL_OpenURL(updateUrl.c_str()) != 0)
+            setStatus("Could not open the release page");
+#else
+        setStatus("Open the LivingDeck release page in your browser");
+#endif
+    };
     ctx.deleteApp = [&](int idx) {
         if (idx < 0 || idx >= (int)entries.size()) return;
         const std::string removed = entries[idx].name;
@@ -555,6 +585,21 @@ int main(int argc, char** argv) {
             SDL_RaiseWindow(win);
         }
         const Uint32 now = SDL_GetTicks();
+        if (updateCheck.valid() &&
+            updateCheck.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            const UpdateCheckResult result = updateCheck.get();
+            if (!result.success) {
+                updateStatus = "Update check failed";
+                setStatus(localizeText("Could not check for updates"));
+            } else if (result.updateAvailable) {
+                updateStatus = "Update available: " + result.latestVersion;
+                updateUrl = kLatestReleaseUrl;
+                setStatus(localizeText("Update available: ") + result.latestVersion);
+            } else {
+                updateStatus = "Up to date";
+                setStatus(localizeText(updateStatus));
+            }
+        }
 #if SDL_IMAGE_VERSION_ATLEAST(2, 6, 0)
         if (!wallpaperFrames.empty()) {
             while (now - wallpaperFrameStarted >= (Uint32)wallpaperDelays[wallpaperFrame]) {

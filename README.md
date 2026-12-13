@@ -19,6 +19,7 @@ choice is preselected from your system locale. You can also set
 - Themes, wallpapers, animated GIF/WEBP wallpapers, and slideshow folders
 - App icons and configurable tile layouts
 - Portable AppImage packaging
+- Built-in stable-release update checks from Settings
 - AppStream metadata for software catalogs
 
 ## Controller support
@@ -145,8 +146,12 @@ For Fedora, open the `.rpm` with the software installer, or use
 with `sudo pacman -U ./livingdeck-*.pkg.tar.zst`.
 
 The release workflow builds packages for Linux and Windows and publishes them on
-the latest release whenever a version tag is pushed. For source code and project
-details, see the [LivingDeck repository](https://github.com/KarlikKad/LivingDeck).
+the latest release whenever a version tag is pushed. Choose **Settings → Check
+for updates** to check for a newer stable release. If one is available, choose
+the displayed version to open the release page and install the package for your
+platform. Linux package installs require `curl`; Windows uses the system
+`curl.exe`. For source code and project details, see the
+[LivingDeck repository](https://github.com/KarlikKad/LivingDeck).
 
 ## Configuration
 

@@ -5,7 +5,7 @@ pkgdesc="Fullscreen, controller-friendly Linux app launcher"
 arch=('x86_64')
 url="https://github.com/KarlikKad/LivingDeck"
 license=('MIT')
-depends=('sdl2' 'sdl2_image' 'sdl2_ttf' 'nlohmann-json')
+depends=('curl' 'sdl2' 'sdl2_image' 'sdl2_ttf' 'nlohmann-json')
 makedepends=('cmake' 'ninja')
 source=("$pkgname-$pkgver.tar.gz::https://github.com/KarlikKad/LivingDeck/archive/refs/tags/v$pkgver.tar.gz")
 sha256sums=('SKIP')
@@ -13,6 +13,7 @@ sha256sums=('SKIP')
 build() {
     cmake -S "LivingDeck-$pkgver" -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
+        -DLIVINGDECK_VERSION="$pkgver" \
         -DCMAKE_INSTALL_PREFIX=/usr
     cmake --build build
 }

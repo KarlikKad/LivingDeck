@@ -100,8 +100,8 @@ void SettingsScreen::press(Btn b) {
         ctx.saveSettings();
     };
     switch (b) {
-        case Btn::Up:   row = (row + 7) % 8; break;
-        case Btn::Down: row = (row + 1) % 8; break;
+        case Btn::Up:   row = (row + 8) % 9; break;
+        case Btn::Down: row = (row + 1) % 9; break;
         case Btn::Left:
         case Btn::Right:
             if (row == 3) {
@@ -124,7 +124,13 @@ void SettingsScreen::press(Btn b) {
                 setLanguage(*ctx.language);
                 ctx.saveSettings();
             } else if (row == 6) toggleHints();
-            else closed = true;
+            else if (row == 7) {
+                if (ctx.updateUrl && !ctx.updateUrl->empty()) {
+                    if (ctx.openUpdatePage) ctx.openUpdatePage();
+                } else if (ctx.checkUpdates) {
+                    ctx.checkUpdates();
+                }
+            } else closed = true;
             break;
         case Btn::B:
         case Btn::Back: closed = true; break;
@@ -133,7 +139,7 @@ void SettingsScreen::press(Btn b) {
 }
 
 void SettingsScreen::draw(const Gfx& g, const Theme& theme) const {
-    Panel p = beginPanel(g, theme, "Settings", 8, "D-pad / arrows select    A choose    B close");
+    Panel p = beginPanel(g, theme, "Settings", 9, "D-pad / arrows select    A choose    B close");
     const char* layoutName = *ctx.keyboardLayout == 0 ? "QWERTY" : (*ctx.keyboardLayout == 1 ? "QWERTZ" : "ABCD");
     menuRow(g, theme, p, row == 0, "Themes  >", 0);
     menuRow(g, theme, p, row == 1, "Wallpaper  >", 1);
@@ -144,7 +150,10 @@ void SettingsScreen::draw(const Gfx& g, const Theme& theme) const {
             std::string("Language: <  ") + (*ctx.language == "cs" ? "Čeština" : "English") + "  >", 5);
     menuRow(g, theme, p, row == 6,
             std::string("Show keybind hints: ") + (*ctx.showInputHints ? "On" : "Off"), 6);
-    menuRow(g, theme, p, row == 7, "Done", 7);
+    menuRow(g, theme, p, row == 7,
+            ctx.updateStatus && !ctx.updateStatus->empty()
+                ? *ctx.updateStatus : "Check for updates", 7);
+    menuRow(g, theme, p, row == 8, "Done", 8);
     footer(g, p);
 }
 
