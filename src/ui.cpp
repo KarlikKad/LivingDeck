@@ -7,7 +7,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <deque>
 #include <filesystem>
+#include <functional>
+#include <unordered_map>
 
 namespace {
 
@@ -15,6 +18,75 @@ int textH(const Gfx& g) { return g.font ? TTF_FontHeight(g.font) : 20; }
 
 float gUiAlpha = 1.f, gBackdropAlpha = 1.f;  // menu open/close transition, set by setUiTransition()
 int gUiOffsetY = 0;
+
+struct TextCacheKey {
+    SDL_Renderer* renderer;
+    TTF_Font* font;
+    std::string text;
+    Uint32 color;
+
+    bool operator==(const TextCacheKey& other) const {
+        return renderer == other.renderer && font == other.font &&
+               text == other.text && color == other.color;
+    }
+};
+
+struct TextCacheKeyHash {
+    size_t operator()(const TextCacheKey& key) const {
+        size_t hash = std::hash<SDL_Renderer*>{}(key.renderer);
+        hash ^= std::hash<TTF_Font*>{}(key.font) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+        hash ^= std::hash<std::string>{}(key.text) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+        hash ^= std::hash<Uint32>{}(key.color) + 0x9e3779b9 + (hash << 6) + (hash >> 2);
+        return hash;
+    }
+};
+
+struct CachedText {
+    SDL_Texture* texture;
+    int width;
+    int height;
+};
+
+constexpr size_t kMaxCachedTextTextures = 512;
+std::unordered_map<TextCacheKey, CachedText, TextCacheKeyHash> gTextCache;
+std::deque<TextCacheKey> gTextCacheOrder;
+
+Uint32 packedColor(SDL_Color color) {
+    return Uint32(color.r) | (Uint32(color.g) << 8) |
+           (Uint32(color.b) << 16) | (Uint32(color.a) << 24);
+}
+
+bool getTextTexture(const Gfx& g, const std::string& text, SDL_Color color,
+                    SDL_Texture*& texture, int& width, int& height) {
+    const TextCacheKey key{g.ren, g.font, text, packedColor(color)};
+    const auto found = gTextCache.find(key);
+    if (found != gTextCache.end()) {
+        texture = found->second.texture;
+        width = found->second.width;
+        height = found->second.height;
+        return true;
+    }
+
+    SDL_Surface* surface = TTF_RenderUTF8_Blended(g.font, text.c_str(), color);
+    if (!surface) return false;
+    texture = SDL_CreateTextureFromSurface(g.ren, surface);
+    width = surface->w;
+    height = surface->h;
+    SDL_FreeSurface(surface);
+    if (!texture) return false;
+
+    while (gTextCache.size() >= kMaxCachedTextTextures) {
+        const auto oldest = gTextCache.find(gTextCacheOrder.front());
+        if (oldest != gTextCache.end()) {
+            SDL_DestroyTexture(oldest->second.texture);
+            gTextCache.erase(oldest);
+        }
+        gTextCacheOrder.pop_front();
+    }
+    gTextCache.emplace(key, CachedText{texture, width, height});
+    gTextCacheOrder.push_back(key);
+    return true;
+}
 
 void fill(const Gfx& g, SDL_Rect r, SDL_Color c) {
     r.y += gUiOffsetY;
@@ -84,22 +156,24 @@ void drawText(const Gfx& g, const std::string& s, int x, int y, SDL_Color c, boo
     if (!g.font || s.empty()) return;
     const std::string localized = localizeText(s);
     auto render = [&](SDL_Color col, int dx, int dy) {
-        SDL_Surface* surf = TTF_RenderUTF8_Blended(g.font, localized.c_str(), col);
-        if (!surf) return;
-        SDL_Texture* t = SDL_CreateTextureFromSurface(g.ren, surf);
-        SDL_Rect d{(centerX ? x - surf->w / 2 : x) + dx, y + gUiOffsetY + dy, surf->w, surf->h};
-        if (t) {
-            SDL_SetTextureAlphaMod(t, (Uint8)(255 * gUiAlpha));
-            SDL_RenderCopy(g.ren, t, nullptr, &d);
-        }
-        SDL_DestroyTexture(t);
-        SDL_FreeSurface(surf);
+        SDL_Texture* texture = nullptr;
+        int width = 0, height = 0;
+        if (!getTextTexture(g, localized, col, texture, width, height)) return;
+        SDL_Rect d{(centerX ? x - width / 2 : x) + dx, y + gUiOffsetY + dy, width, height};
+        SDL_SetTextureAlphaMod(texture, (Uint8)(255 * gUiAlpha));
+        SDL_RenderCopy(g.ren, texture, nullptr, &d);
     };
     if (shadow) {  // dark halo so the text stays readable on a wallpaper
         const int offsets[3][2] = {{-1, 1}, {1, 1}, {0, 2}};
         for (const auto& o : offsets) render(SDL_Color{0, 0, 0, 255}, o[0], o[1]);
     }
     render(c, 0, 0);
+}
+
+void clearTextCache() {
+    for (const auto& entry : gTextCache) SDL_DestroyTexture(entry.second.texture);
+    gTextCache.clear();
+    gTextCacheOrder.clear();
 }
 
 std::vector<std::string> splitArgs(const std::string& s) {

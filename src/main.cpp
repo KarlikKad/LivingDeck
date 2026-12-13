@@ -1037,6 +1037,7 @@ int main(int argc, char** argv) {
     }
 
     for (auto& l : labels) freeTileLabel(l);
+    clearTextCache();
     if (font) TTF_CloseFont(font);
     for (auto* controller : pads) SDL_GameControllerClose(controller);
     for (auto* joystick : rawPads) SDL_JoystickClose(joystick);

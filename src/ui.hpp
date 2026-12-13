@@ -22,6 +22,7 @@ class InstalledPicker;
 
 void drawText(const Gfx& g, const std::string& s, int x, int y,
               SDL_Color c = SDL_Color{255, 255, 255, 255}, bool centerX = false, bool shadow = false);
+void clearTextCache();
 
 // A hint line such as "A choose    B back" near the bottom edge. The parts (separated by two or more spaces)
 // are wrapped onto up to 3 lines of at most maxWidth pixels, ending at bottomY.
