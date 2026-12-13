@@ -28,7 +28,9 @@ Panel beginPanel(const Gfx& g, const Theme& theme, const std::string& title, int
     const int th = textHeight(g);
     const int pw = std::max(std::min(g.w * 7 / 10, 900), std::min(g.w - 40, 560));
     const int lineSkip = th + th / 4;
-    const std::vector<std::string> lines = fitSegments(g.font, localizeText(footerText), pw - 64, 3);
+    const std::vector<std::string> lines = inputHintsEnabled()
+        ? fitSegments(g.font, formatInputHint(localizeText(footerText)), pw - 64, 3)
+        : std::vector<std::string>{};
     const int rowsTop = th * 3;                                    // padding, title, gap
     int rowStep = th * 2;
     const int fixedH = rowsTop + th + (int)lines.size() * lineSkip + th;  // everything except the rows
@@ -60,9 +62,9 @@ LanguageLayout languageLayout(const Gfx& g) {
     const int selectorTop = th * 5 + std::max(0, descriptionLines - 1) * lineSkip;
     const int optionTop = selectorTop + rowH + th / 3;
     const int optionStep = rowH + th / 6;
-    const int hintLines = std::max(
-        (int)fitSegments(g.font, "Use Up/Down to choose a language    A to continue", pw - 64, 3).size(),
-        (int)fitSegments(g.font, "Nahoru/dolů: vyberte jazyk    A: pokračovat", pw - 64, 3).size());
+    const int hintLines = inputHintsEnabled() ? std::max(
+        (int)fitSegments(g.font, formatInputHint("Use Up/Down to choose a language    A to continue"), pw - 64, 3).size(),
+        (int)fitSegments(g.font, formatInputHint("Nahoru/dolů: vyberte jazyk    A: pokračovat"), pw - 64, 3).size()) : 0;
     const int optionsBottom = optionTop + optionStep + rowH;
     const int ph = optionsBottom + th / 2 + hintLines * lineSkip + th * 2;
     const int panelX = (g.w - pw) / 2;
@@ -92,9 +94,14 @@ void footer(const Gfx& g, const Panel& p) {
 // ---------------------------------------------------------------- SettingsScreen
 
 void SettingsScreen::press(Btn b) {
+    auto toggleHints = [&]() {
+        *ctx.showInputHints = !*ctx.showInputHints;
+        setInputHintsEnabled(*ctx.showInputHints);
+        ctx.saveSettings();
+    };
     switch (b) {
-        case Btn::Up:   row = (row + 6) % 7; break;
-        case Btn::Down: row = (row + 1) % 7; break;
+        case Btn::Up:   row = (row + 7) % 8; break;
+        case Btn::Down: row = (row + 1) % 8; break;
         case Btn::Left:
         case Btn::Right:
             if (row == 3) {
@@ -104,7 +111,7 @@ void SettingsScreen::press(Btn b) {
                 *ctx.language = *ctx.language == "cs" ? "en" : "cs";
                 setLanguage(*ctx.language);
                 ctx.saveSettings();
-            }
+            } else if (row == 6) toggleHints();
             break;
         case Btn::A:
             if (row == 0) next = std::make_unique<ThemesScreen>(ctx);
@@ -116,7 +123,8 @@ void SettingsScreen::press(Btn b) {
                 *ctx.language = *ctx.language == "cs" ? "en" : "cs";
                 setLanguage(*ctx.language);
                 ctx.saveSettings();
-            } else closed = true;
+            } else if (row == 6) toggleHints();
+            else closed = true;
             break;
         case Btn::B:
         case Btn::Back: closed = true; break;
@@ -125,7 +133,7 @@ void SettingsScreen::press(Btn b) {
 }
 
 void SettingsScreen::draw(const Gfx& g, const Theme& theme) const {
-    Panel p = beginPanel(g, theme, "Settings", 7, "D-pad / arrows select    A choose    B close");
+    Panel p = beginPanel(g, theme, "Settings", 8, "D-pad / arrows select    A choose    B close");
     const char* layoutName = *ctx.keyboardLayout == 0 ? "QWERTY" : (*ctx.keyboardLayout == 1 ? "QWERTZ" : "ABCD");
     menuRow(g, theme, p, row == 0, "Themes  >", 0);
     menuRow(g, theme, p, row == 1, "Wallpaper  >", 1);
@@ -134,7 +142,9 @@ void SettingsScreen::draw(const Gfx& g, const Theme& theme) const {
     menuRow(g, theme, p, row == 4, "Apps  >", 4);
     menuRow(g, theme, p, row == 5,
             std::string("Language: <  ") + (*ctx.language == "cs" ? "Čeština" : "English") + "  >", 5);
-    menuRow(g, theme, p, row == 6, "Done", 6);
+    menuRow(g, theme, p, row == 6,
+            std::string("Show keybind hints: ") + (*ctx.showInputHints ? "On" : "Off"), 6);
+    menuRow(g, theme, p, row == 7, "Done", 7);
     footer(g, p);
 }
 

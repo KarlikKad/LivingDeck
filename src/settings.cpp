@@ -109,6 +109,12 @@ bool loadUserSettings(const fs::path& path, UserSettings& settings, std::string&
             }
             parsed.showIcons = j["showIcons"].get<bool>();
         }
+        if (j.contains("showInputHints")) {
+            if (!j["showInputHints"].is_boolean()) {
+                return reject("'showInputHints' must be a boolean");
+            }
+            parsed.showInputHints = j["showInputHints"].get<bool>();
+        }
         if (j.contains("tileOpacity")) {
             if (!j["tileOpacity"].is_number_integer()) {
                 return reject("'tileOpacity' must be an integer");
@@ -145,6 +151,7 @@ bool saveUserSettings(const fs::path& path, const UserSettings& s) {
         j["theme"] = s.theme;
         j["language"] = s.language;
         j["keyboardLayout"] = kLayoutNames[std::clamp(s.keyboardLayout, 0, 2)];
+        j["showInputHints"] = s.showInputHints;
         j["wallpaper"] = s.wallpaper;
         j["wallpaperSlideshow"] = s.wallpaperSlideshow;
         j["wallpaperMode"] = s.wallpaperMode;

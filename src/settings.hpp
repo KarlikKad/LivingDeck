@@ -10,6 +10,7 @@ struct UserSettings {
     std::string language;       // "en" or "cs"; empty until selected
     int legacyThemeIndex = -1;  // only set when the old two-number file was read
     int keyboardLayout = 0;     // 0 QWERTY, 1 QWERTZ, 2 ABCD
+    bool showInputHints = true; // show bottom key/button hints
     std::string wallpaper;      // image path, empty = none
     std::string wallpaperSlideshow;  // folder of images, empty = none
     std::string wallpaperMode = "fill";  // "fill", "fit" or "stretch"

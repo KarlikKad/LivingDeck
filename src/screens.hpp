@@ -32,6 +32,7 @@ struct AppContext {
     std::vector<Theme>* themes = nullptr;
     int* themeIndex = nullptr;
     int* keyboardLayout = nullptr;
+    bool* showInputHints = nullptr;
     std::string* language = nullptr;
     std::function<void()> saveSettings;                 // theme or keyboard layout changed
     std::function<void(const std::string&)> setStatus;  // short message at the top of the screen
