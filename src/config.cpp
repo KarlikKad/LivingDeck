@@ -46,16 +46,10 @@ json toJson(const std::vector<App>& apps) {
 }  // namespace
 
 std::string configFilePath() {
-#ifdef _WIN32
-    const char* appdata = getenv("APPDATA");
-    fs::path base = (appdata && *appdata) ? fs::path(appdata) : fs::path(".");
-    return (base / "LivingDeck" / "apps.json").string();
-#else
     const char* xdg = getenv("XDG_CONFIG_HOME");
     const char* home = getenv("HOME");
     fs::path base = (xdg && *xdg) ? fs::path(xdg) : fs::path(home ? home : ".") / ".config";
     return (base / "livingdeck" / "apps.json").string();
-#endif
 }
 
 bool saveApps(const std::vector<App>& apps, std::string& error) {

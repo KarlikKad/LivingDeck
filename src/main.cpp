@@ -18,9 +18,8 @@
 #include <string>
 #include <vector>
 
-#ifndef _WIN32
 #include <unistd.h>
-#endif
+#include <sys/types.h>
 
 #include "config.hpp"
 #include "i18n.hpp"
@@ -159,13 +158,6 @@ static Layout makeLayout(int w, int h, bool twoRows) {
 
 static std::string findFont(int argc, char** argv) {
     if (argc > 1) return argv[1];
-#ifdef _WIN32
-    if (const char* windir = getenv("WINDIR")) {
-        std::string font = std::string(windir) + "\\Fonts\\arial.ttf";
-        if (std::filesystem::is_regular_file(font)) return font;
-    }
-    return "C:\\Windows\\Fonts\\arial.ttf";
-#else
     if (const char* appdir = getenv("APPDIR")) {  // running as an AppImage: use the font shipped inside it
         const std::string bundled = std::string(appdir) + "/usr/share/livingdeck/fonts/DejaVuSans.ttf";
         if (access(bundled.c_str(), R_OK) == 0) return bundled;
@@ -177,7 +169,6 @@ static std::string findFont(int argc, char** argv) {
         if (n > 0) return std::string(buf, n);
     }
     return "/usr/share/fonts/TTF/DejaVuSans.ttf";
-#endif
 }
 
 // Loads an icon image as a texture (large images are scaled down to save video memory).
@@ -287,7 +278,7 @@ int main(int argc, char** argv) {
     seedTheme("livingdeck-light.json", R"({"name":"LivingDeck Light","background":[239,242,248],"tile":[250,251,253],"accent":[43,91,164]})");
     std::vector<Theme> themes = loadThemes(themesPath, [](const std::filesystem::path& file,
                                                           const std::string& reason) {
-        std::fprintf(stderr, "Skipping theme '%s': %s\n", file.string().c_str(), reason.c_str());
+        std::fprintf(stderr, "Skipping theme '%s': %s\n", file.c_str(), reason.c_str());
     });
     if (themes.empty()) {
         const SDL_Color tile{250, 251, 253, 255};
@@ -325,7 +316,7 @@ int main(int argc, char** argv) {
         out.animations = kAnimNames[std::clamp(tileStyle.animation, 0, 3)];
         if (!saveUserSettings(settingsPath, out)) {
             if (setStatusLater) setStatusLater("Could not save settings.json (see terminal)");
-            fprintf(stderr, "Could not save settings file: %s\n", settingsPath.string().c_str());
+            fprintf(stderr, "Could not save settings file: %s\n", settingsPath.c_str());
         }
     };
     {
@@ -374,7 +365,7 @@ int main(int argc, char** argv) {
     std::vector<float> focus;                // 0..1 per tile: eases toward 1 on the selected tile
     int launchIdx = -1;                      // tile that was just launched (pops briefly)
     Uint32 launchStart = 0;
-    ChildProcess launchedPid = 0;            // app currently running outside the launcher
+    pid_t launchedPid = -1;                  // app currently running outside the launcher
     const void* lastModalKey = nullptr;      // menu/form transitions restart when this changes
     int lastModalView = 0;
     bool wasModalOpen = false;
@@ -590,7 +581,7 @@ int main(int argc, char** argv) {
         auto launch = [&]() {
             if (launchedPid > 0) return;
             std::string err;
-            ChildProcess childPid = 0;
+            pid_t childPid = -1;
             if (!launchApp(entries[sel], childPid, err)) {
                 fprintf(stderr, "Launch failed (%s): %s\n", entries[sel].name.c_str(), err.c_str());
                 errIdx = sel;

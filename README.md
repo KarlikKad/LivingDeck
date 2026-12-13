@@ -112,7 +112,6 @@ package. Choose one file from the release:
 - Debian/Ubuntu: `.deb`
 - Fedora/RHEL-based distributions: `.rpm`
 - Most other distributions: portable `.AppImage`
-- Windows 10/11 x64: `LivingDeck-Setup-x64.exe` (installer) or `LivingDeck-Windows-x64.zip` (portable)
 
 For an AppImage, download the `.AppImage` file, allow it to run in your file
 manager's Properties/Permissions dialog, then double-click it. Alternatively:
@@ -126,19 +125,15 @@ The AppImage release includes update information and a matching `.zsync` file.
 With [AppImageUpdate](https://github.com/AppImageCommunity/AppImageUpdate)
 installed, you can use it to download only the changed parts of a newer release.
 
-On Windows, run `LivingDeck-Setup-x64.exe` to install LivingDeck for your user;
-it adds a Start Menu shortcut and offers an optional desktop shortcut. The
-portable ZIP can instead be extracted and run without installation.
-
 For a Debian/Ubuntu package, open the downloaded `.deb` with your software
 installer, or install it from a terminal with `sudo apt install ./livingdeck_*.deb`.
 For Fedora, open the `.rpm` with the software installer, or use
 `sudo dnf install ./livingdeck-*.rpm`. On Arch Linux, install the `.pkg.tar.zst`
 with `sudo pacman -U ./livingdeck-*.pkg.tar.zst`.
 
-The release workflow builds packages for Linux and Windows and publishes them on
-the latest release whenever a version tag is pushed. For source code and project
-details, see the [LivingDeck repository](https://github.com/KarlikKad/LivingDeck).
+The release workflow builds packages for Linux and publishes them on the latest
+release whenever a version tag is pushed. For source code and project details,
+see the [LivingDeck repository](https://github.com/KarlikKad/LivingDeck).
 
 ## Configuration
 
@@ -147,8 +142,6 @@ The launcher stores app and user settings in:
 ```text
 ~/.config/livingdeck/
 ```
-
-On Windows, configuration is stored in `%APPDATA%\LivingDeck\`.
 
 Apps can be added from the launcher UI. No manual configuration is required.
 The app list is stored as JSON in `apps.json`. If the file contains invalid JSON

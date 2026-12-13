@@ -13,69 +13,6 @@ permissions:
   contents: read
 
 jobs:
-  windows:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: lukka/run-vcpkg@v11
-      - name: Configure and build
-        run: |
-          cmake -S . -B build -A x64 -DBUILD_TESTING=OFF -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake"
-          cmake --build build --config Release
-      - name: Assemble portable ZIP
-        shell: pwsh
-        run: |
-          $stage = "dist/LivingDeck"
-          New-Item -ItemType Directory -Force $stage | Out-Null
-          Copy-Item build/Release/livingdeck.exe $stage
-          Copy-Item build/Release/*.dll $stage
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products '*' -property installationPath
-          $crtPath = Get-ChildItem "$vsPath\VC\Redist\MSVC\*\x64\Microsoft.VC143.CRT" |
-            Sort-Object FullName -Descending |
-            Select-Object -First 1
-          if (-not $crtPath) {
-            throw "Could not locate the x64 Microsoft Visual C++ runtime DLLs"
-          }
-          Copy-Item "$($crtPath.FullName)\*.dll" $stage
-          Copy-Item themes $stage -Recurse
-          Copy-Item README.md, LICENSE $stage
-          Compress-Archive -Path "$stage/*" -DestinationPath dist/LivingDeck-Windows-x64.zip
-      - name: Build Windows installer
-        shell: pwsh
-        run: |
-          $version = if ($env:GITHUB_REF_TYPE -eq "tag") {
-            $env:GITHUB_REF_NAME -replace '^v', ''
-          } else {
-            (Get-Content packaging/VERSION -Raw).Trim()
-          }
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) {
-            choco install innosetup --yes --no-progress
-          }
-          if (-not (Test-Path $iscc)) {
-            throw "Could not locate Inno Setup 6 (ISCC.exe)"
-          }
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Push-Location packaging
-          try {
-            & $iscc "/DAppVersion=$version" LivingDeck.iss
-            if ($LASTEXITCODE -ne 0) {
-              throw "Inno Setup failed with exit code $LASTEXITCODE"
-            }
-          } finally {
-            Pop-Location
-          }
-          if (-not (Test-Path dist/LivingDeck-Setup-x64.exe)) {
-            throw "Windows installer was not created"
-          }
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows
-          path: |
-            dist/LivingDeck-Windows-x64.zip
-            dist/LivingDeck-Setup-x64.exe
-
   appimage:
     runs-on: ubuntu-latest
     steps:
@@ -259,7 +196,7 @@ jobs:
 
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [windows, appimage, debian, arch, rpm]
+    needs: [appimage, debian, arch, rpm]
     runs-on: ubuntu-latest
     permissions:
       contents: write

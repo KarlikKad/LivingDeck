@@ -51,11 +51,7 @@ const char* typeLabel(AppType t) {
     return "";
 }
 
-#ifdef _WIN32
-const AppType kTypes[] = {AppType::Binary};
-#else
 const AppType kTypes[] = {AppType::Binary, AppType::AppImage, AppType::Flatpak, AppType::Snap};
-#endif
 
 }  // namespace
 
@@ -261,9 +257,8 @@ bool AppForm::typing() const { return osk != nullptr || (picker && picker->searc
 
 void AppForm::cycleType(int dir) {
     int idx = 0;
-    constexpr int typeCount = sizeof(kTypes) / sizeof(kTypes[0]);
-    for (int i = 0; i < typeCount; ++i) if (kTypes[i] == app.type) idx = i;
-    app.type = kTypes[(idx + dir + typeCount) % typeCount];
+    for (int i = 0; i < 4; ++i) if (kTypes[i] == app.type) idx = i;
+    app.type = kTypes[(idx + dir + 4) % 4];
 }
 
 void AppForm::openKeyboard(int f, const std::string& title, const std::string& initial) {

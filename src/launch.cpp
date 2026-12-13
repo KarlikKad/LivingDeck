@@ -1,29 +1,19 @@
 #include "launch.hpp"
 
-#ifdef _WIN32
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <shellapi.h>
-#include <string>
-#else
 #include <fcntl.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#endif
 
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
 
-#ifndef _WIN32
 extern char** environ;
-#endif
 
 namespace {
 
-#ifndef _WIN32
 // Removes every ':'-separated entry of `value` that starts with `prefix`.
 std::string stripPrefixEntries(const std::string& value, const std::string& prefix) {
     std::string out;
@@ -63,52 +53,10 @@ std::vector<std::string> cleanEnvironment() {
     }
     return env;
 }
-#endif
 
 }  // namespace
 
-bool launchApp(const App& app, ChildProcess& childPid, std::string& error) {
-#ifdef _WIN32
-    if (app.type != AppType::Binary) {
-        error = "This app type is only available on Linux";
-        return false;
-    }
-    auto wide = [](const std::string& text) {
-        if (text.empty()) return std::wstring{};
-        int n = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-        std::wstring result(static_cast<size_t>(n), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, result.data(), n);
-        result.pop_back();
-        return result;
-    };
-    auto quote = [](const std::wstring& value) {
-        std::wstring out = L"\"";
-        size_t slashes = 0;
-        for (wchar_t c : value) {
-            if (c == L'\\') { ++slashes; continue; }
-            if (c == L'"') out.append(slashes * 2 + 1, L'\\');
-            else out.append(slashes, L'\\');
-            out += c;
-            slashes = 0;
-        }
-        out.append(slashes * 2, L'\\');
-        out += L'"';
-        return out;
-    };
-    std::wstring command = quote(wide(app.target));
-    for (const auto& arg : app.args) command += L" " + quote(wide(arg));
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION process{};
-    if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
-                        CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup, &process)) {
-        error = app.target + ": Windows error " + std::to_string(GetLastError());
-        return false;
-    }
-    CloseHandle(process.hThread);
-    childPid = reinterpret_cast<ChildProcess>(process.hProcess);
-    return true;
-#else
+bool launchApp(const App& app, pid_t& childPid, std::string& error) {
     std::vector<std::string> argv;
     switch (app.type) {
         case AppType::Binary:
@@ -167,20 +115,11 @@ bool launchApp(const App& app, ChildProcess& childPid, std::string& error) {
     }
     childPid = pid;
     return true;
-#endif
 }
 
-bool childFinished(ChildProcess childPid) {
-#ifdef _WIN32
-    if (childPid == 0) return true;
-    HANDLE process = reinterpret_cast<HANDLE>(childPid);
-    if (WaitForSingleObject(process, 0) != WAIT_OBJECT_0) return false;
-    CloseHandle(process);
-    return true;
-#else
+bool childFinished(pid_t childPid) {
     if (childPid <= 0) return true;
     int status = 0;
     const pid_t result = waitpid(childPid, &status, WNOHANG);
     return result == childPid || (result < 0 && errno == ECHILD);
-#endif
 }

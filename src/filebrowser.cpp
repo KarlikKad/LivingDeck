@@ -2,9 +2,7 @@
 
 #include "textfit.hpp"
 
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <cctype>
@@ -31,13 +29,8 @@ bool isImageName(const std::string& name) {
 }
 
 std::string homeDir() {
-#ifdef _WIN32
-    const char* h = getenv("USERPROFILE");
-    return (h && *h) ? h : "C:\\";
-#else
     const char* h = getenv("HOME");
     return (h && *h) ? h : "/";
-#endif
 }
 
 std::string lastDir;  // remembered between openings
@@ -47,7 +40,7 @@ std::string lastDir;  // remembered between openings
 FileBrowser::FileBrowser(Kind k, const std::string& startPath) : kind(k) {
     std::error_code ec;
     fs::path start;
-    if (startPath.find('/') != std::string::npos || startPath.find('\\') != std::string::npos) {
+    if (startPath.find('/') != std::string::npos) {
         fs::path p = startPath;
         start = fs::is_directory(p, ec) ? p : p.parent_path();
     }
@@ -79,13 +72,7 @@ void FileBrowser::load(const std::string& dirPath) {
         if (!ok && kind != Kind::Folder) {
             if (kind == Kind::AppImage) ok = endsWithNoCase(name, ".appimage");
             else if (kind == Kind::Image) ok = isImageName(name);
-            else {
-#ifdef _WIN32
-                ok = endsWithNoCase(name, ".exe") || endsWithNoCase(name, ".com");
-#else
-                ok = access(it->path().c_str(), X_OK) == 0;
-#endif
-            }
+            else ok = access(it->path().c_str(), X_OK) == 0;
         }
         if (ok) files.push_back(Item{name, false});
     }

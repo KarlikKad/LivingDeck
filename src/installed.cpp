@@ -3,9 +3,7 @@
 #include "i18n.hpp"
 #include "textfit.hpp"
 
-#ifndef _WIN32
 #include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <cctype>
@@ -14,16 +12,6 @@
 #include <fstream>
 #include <set>
 #include <utility>
-
-#ifdef _WIN32
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <shlobj.h>
-#include <shobjidl.h>
-#endif
 
 namespace fs = std::filesystem;
 
@@ -157,21 +145,13 @@ std::vector<InstalledApp> scanPathExecutables() {
     if (!pathEnv) return result;
     const std::string path = pathEnv;
     std::set<std::string> seenDirs, seenNames;
-#ifdef _WIN32
-    const char separator = ';';
-#else
-    const char separator = ':';
-#endif
     size_t start = 0;
     while (start <= path.size()) {
-        size_t end = path.find(separator, start);
+        size_t end = path.find(':', start);
         if (end == std::string::npos) end = path.size();
         const std::string dir = path.substr(start, end - start);
         start = end + 1;
-        if (dir.empty() || !seenDirs.insert(dir).second) continue;
-#ifndef _WIN32
-        if (dir[0] != '/') continue;
-#endif
+        if (dir.empty() || dir[0] != '/' || !seenDirs.insert(dir).second) continue;
         std::error_code ec;
         fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), endIt;
         for (; !ec && it != endIt; it.increment(ec)) {
@@ -179,12 +159,7 @@ std::vector<InstalledApp> scanPathExecutables() {
             if (name.empty() || name[0] == '.') continue;
             std::error_code e2;
             if (!it->is_regular_file(e2)) continue;                  // symlinks to files count
-#ifdef _WIN32
-            if (lower(it->path().extension().string()) != ".exe" &&
-                lower(it->path().extension().string()) != ".com") continue;
-#else
             if (access(it->path().c_str(), X_OK) != 0) continue;
-#endif
             if (!seenNames.insert(name).second) continue;            // earlier $PATH entry wins
             result.push_back(InstalledApp{name, AppType::Binary, name, {}, dir});
         }
@@ -195,57 +170,6 @@ std::vector<InstalledApp> scanPathExecutables() {
 }
 
 std::vector<InstalledApp> scanInstalledApps() {
-#ifdef _WIN32
-    std::vector<InstalledApp> result = scanPathExecutables();
-    auto utf8 = [](const std::wstring& value) {
-        if (value.empty()) return std::string{};
-        int size = WideCharToMultiByte(CP_UTF8, 0, value.c_str(), -1, nullptr, 0, nullptr, nullptr);
-        std::string out(static_cast<size_t>(size), '\0');
-        WideCharToMultiByte(CP_UTF8, 0, value.c_str(), -1, out.data(), size, nullptr, nullptr);
-        out.pop_back();
-        return out;
-    };
-    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    const bool uninitializeCom = SUCCEEDED(comResult);
-    if (SUCCEEDED(comResult) || comResult == RPC_E_CHANGED_MODE) {
-        for (REFKNOWNFOLDERID folder : {FOLDERID_Programs, FOLDERID_CommonPrograms}) {
-            PWSTR folderPath = nullptr;
-            if (FAILED(SHGetKnownFolderPath(folder, KF_FLAG_DEFAULT, nullptr, &folderPath))) continue;
-            std::error_code ec;
-            fs::recursive_directory_iterator it(fs::path(folderPath),
-                fs::directory_options::skip_permission_denied, ec), end;
-            CoTaskMemFree(folderPath);
-            for (; !ec && it != end; it.increment(ec)) {
-                if (lower(it->path().extension().string()) != ".lnk") continue;
-                IShellLinkW* link = nullptr;
-                if (FAILED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
-                                            IID_IShellLinkW, reinterpret_cast<void**>(&link)))) continue;
-                IPersistFile* file = nullptr;
-                if (SUCCEEDED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&file)))) {
-                    if (SUCCEEDED(file->Load(it->path().c_str(), STGM_READ))) {
-                        wchar_t target[MAX_PATH]{}, description[256]{}, arguments[1024]{};
-                        WIN32_FIND_DATAW data{};
-                        if (SUCCEEDED(link->GetPath(target, MAX_PATH, &data, SLGP_RAWPATH)) && target[0]) {
-                            link->GetDescription(description, 256);
-                            link->GetArguments(arguments, 1024);
-                            std::vector<std::string> args;
-                            if (arguments[0]) args.push_back(utf8(arguments));
-                            const std::string name = description[0] ? utf8(description) : it->path().stem().string();
-                            result.push_back(InstalledApp{name, AppType::Binary, utf8(target),
-                                                          std::move(args), "Start Menu"});
-                        }
-                    }
-                    file->Release();
-                }
-                link->Release();
-            }
-        }
-    }
-    if (uninitializeCom) CoUninitialize();
-    std::sort(result.begin(), result.end(),
-              [](const InstalledApp& a, const InstalledApp& b) { return lower(a.name) < lower(b.name); });
-    return result;
-#else
     const char* homeEnv = getenv("HOME");
     const std::string home = homeEnv ? homeEnv : "";
     const std::vector<std::pair<std::string, DesktopSource>> dirs = {
@@ -273,7 +197,6 @@ std::vector<InstalledApp> scanInstalledApps() {
     std::sort(result.begin(), result.end(),
               [](const InstalledApp& a, const InstalledApp& b) { return lower(a.name) < lower(b.name); });
     return result;
-#endif
 }
 
 // ---------------------------------------------------------------- InstalledPicker

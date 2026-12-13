@@ -30,11 +30,7 @@ inline std::filesystem::path backupInvalidFile(const std::filesystem::path& path
     const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(
         now.time_since_epoch()).count() % 1000;
     std::tm local{};
-#ifdef _WIN32
-    localtime_s(&local, &seconds);
-#else
     localtime_r(&seconds, &local);
-#endif
 
     std::ostringstream stamp;
     stamp << std::put_time(&local, "%Y%m%d-%H%M%S") << '-'
