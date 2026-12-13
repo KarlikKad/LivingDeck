@@ -81,7 +81,9 @@ void FileBrowser::load(const std::string& dirPath) {
             else if (kind == Kind::Image) ok = isImageName(name);
             else {
 #ifdef _WIN32
-                ok = endsWithNoCase(name, ".exe") || endsWithNoCase(name, ".com");
+                ok = endsWithNoCase(name, ".exe") || endsWithNoCase(name, ".com") ||
+                     endsWithNoCase(name, ".lnk") || endsWithNoCase(name, ".cmd") ||
+                     endsWithNoCase(name, ".bat") || endsWithNoCase(name, ".ps1");
 #else
                 ok = access(it->path().c_str(), X_OK) == 0;
 #endif

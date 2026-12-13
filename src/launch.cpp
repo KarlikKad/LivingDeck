@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <string>
+#include <vector>
 #else
 #include <fcntl.h>
 #include <signal.h>
@@ -16,12 +17,61 @@
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
+#include <cctype>
+#include <filesystem>
 
 #ifndef _WIN32
 extern char** environ;
 #endif
 
 namespace {
+
+#ifdef _WIN32
+std::wstring wide(const std::string& text) {
+    if (text.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, nullptr, 0);
+    if (n <= 0) return {};
+    std::wstring result(static_cast<size_t>(n), L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text.c_str(), -1, result.data(), n) <= 0)
+        return {};
+    result.pop_back();
+    return result;
+}
+
+std::wstring quote(const std::wstring& value) {
+    std::wstring out = L"\"";
+    size_t slashes = 0;
+    for (wchar_t c : value) {
+        if (c == L'\\') { ++slashes; continue; }
+        if (c == L'"') out.append(slashes * 2 + 1, L'\\');
+        else out.append(slashes, L'\\');
+        out += c;
+        slashes = 0;
+    }
+    out.append(slashes * 2, L'\\');
+    out += L'"';
+    return out;
+}
+
+enum class WindowsTarget { Executable, Shortcut, Batch, PowerShell };
+
+WindowsTarget windowsTarget(const std::string& path) {
+    const size_t dot = path.find_last_of('.');
+    if (dot == std::string::npos) return WindowsTarget::Executable;
+    std::string ext = path.substr(dot);
+    for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (ext == ".lnk") return WindowsTarget::Shortcut;
+    if (ext == ".cmd" || ext == ".bat") return WindowsTarget::Batch;
+    if (ext == ".ps1") return WindowsTarget::PowerShell;
+    return WindowsTarget::Executable;
+}
+
+std::wstring quotedArguments(const std::vector<std::string>& args) {
+    std::wstring result;
+    for (const auto& arg : args) result += L" " + quote(wide(arg));
+    return result;
+}
+#endif
 
 #ifndef _WIN32
 // Removes every ':'-separated entry of `value` that starts with `prefix`.
@@ -73,35 +123,51 @@ bool launchApp(const App& app, ChildProcess& childPid, std::string& error) {
         error = "This app type is only available on Linux";
         return false;
     }
-    auto wide = [](const std::string& text) {
-        if (text.empty()) return std::wstring{};
-        int n = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-        std::wstring result(static_cast<size_t>(n), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, result.data(), n);
-        result.pop_back();
-        return result;
-    };
-    auto quote = [](const std::wstring& value) {
-        std::wstring out = L"\"";
-        size_t slashes = 0;
-        for (wchar_t c : value) {
-            if (c == L'\\') { ++slashes; continue; }
-            if (c == L'"') out.append(slashes * 2 + 1, L'\\');
-            else out.append(slashes, L'\\');
-            out += c;
-            slashes = 0;
+    const std::wstring target = wide(app.target);
+    if (target.empty()) {
+        error = "Target path is not valid UTF-8";
+        return false;
+    }
+    const WindowsTarget kind = windowsTarget(app.target);
+    if (kind == WindowsTarget::Shortcut) {
+        const std::wstring parameters = quotedArguments(app.args);
+        SHELLEXECUTEINFOW info{};
+        info.cbSize = sizeof(info);
+        info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+        info.lpVerb = L"open";
+        info.lpFile = target.c_str();
+        info.lpParameters = parameters.empty() ? nullptr : parameters.c_str();
+        info.nShow = SW_SHOWNORMAL;
+        if (!ShellExecuteExW(&info)) {
+            error = app.target + ": Windows error " + std::to_string(GetLastError());
+            return false;
         }
-        out.append(slashes * 2, L'\\');
-        out += L'"';
-        return out;
-    };
-    std::wstring command = quote(wide(app.target));
-    for (const auto& arg : app.args) command += L" " + quote(wide(arg));
+        childPid = reinterpret_cast<ChildProcess>(info.hProcess);
+        return true;
+    }
+
+    std::wstring command;
+    std::wstring workingDirectory;
+    if (kind == WindowsTarget::Batch) {
+        // cmd.exe's /s /c form requires the complete batch invocation to be
+        // enclosed in an extra pair of quotes.
+        std::wstring invocation = quote(target) + quotedArguments(app.args);
+        command = L"cmd.exe /d /s /c \"" + invocation + L"\"";
+    } else if (kind == WindowsTarget::PowerShell) {
+        command = L"powershell.exe -NoProfile -ExecutionPolicy Bypass -File " +
+                  quote(target) + quotedArguments(app.args);
+    } else {
+        command = quote(target) + quotedArguments(app.args);
+    }
+    if (kind == WindowsTarget::Batch || kind == WindowsTarget::PowerShell)
+        workingDirectory = std::filesystem::u8path(app.target).parent_path().wstring();
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
     PROCESS_INFORMATION process{};
     if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE,
-                        CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup, &process)) {
+                        CREATE_NEW_PROCESS_GROUP, nullptr,
+                        workingDirectory.empty() ? nullptr : workingDirectory.c_str(),
+                        &startup, &process)) {
         error = app.target + ": Windows error " + std::to_string(GetLastError());
         return false;
     }
