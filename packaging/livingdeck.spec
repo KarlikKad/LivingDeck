@@ -13,6 +13,7 @@ BuildRequires:  SDL2-devel
 BuildRequires:  SDL2_image-devel
 BuildRequires:  SDL2_ttf-devel
 BuildRequires:  json-devel
+Requires:       curl
 
 %description
 LivingDeck is a fullscreen Linux app launcher designed for keyboard and
@@ -23,6 +24,7 @@ gamepad use. It supports binaries, AppImages, Flatpaks, and Snaps.
 
 %build
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DLIVINGDECK_VERSION=%{version} \
     -DCMAKE_INSTALL_PREFIX=%{_prefix}
 cmake --build build
 

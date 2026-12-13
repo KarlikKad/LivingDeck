@@ -36,6 +36,10 @@ struct AppContext {
     std::string* language = nullptr;
     std::function<void()> saveSettings;                 // theme or keyboard layout changed
     std::function<void(const std::string&)> setStatus;  // short message at the top of the screen
+    std::string* updateStatus = nullptr;
+    std::string* updateUrl = nullptr;
+    std::function<void()> checkUpdates;
+    std::function<void()> openUpdatePage;
     std::function<void(int)> deleteApp;                 // remove app #i, save, refresh the grid
     std::function<void(const std::vector<App>&)> addApps;  // append apps, save, select the first new one
     WallpaperSettings* wallpaper = nullptr;

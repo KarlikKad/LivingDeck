@@ -8,7 +8,7 @@ Homepage: https://github.com/KarlikKad/LivingDeck
 
 Package: livingdeck
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends}
+Depends: ${shlibs:Depends}, ${misc:Depends}, curl
 Description: fullscreen controller-friendly Linux app launcher
  LivingDeck is a fullscreen app launcher designed for keyboard and gamepad use.
  It supports binaries, AppImages, Flatpaks, and Snaps.
