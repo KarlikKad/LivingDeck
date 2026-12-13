@@ -18,6 +18,8 @@ int textH(const Gfx& g) { return g.font ? TTF_FontHeight(g.font) : 20; }
 
 float gUiAlpha = 1.f, gBackdropAlpha = 1.f;  // menu open/close transition, set by setUiTransition()
 int gUiOffsetY = 0;
+bool gShowInputHints = true;
+bool gControllerHintMode = false;
 
 struct TextCacheKey {
     SDL_Renderer* renderer;
@@ -142,9 +144,56 @@ int textHeight(const Gfx& g) { return textH(g); }
 void fillRect(const Gfx& g, SDL_Rect r, SDL_Color c) { fill(g, r, c); }
 void dimScreen(const Gfx& g) { dim(g); }
 
-void drawHint(const Gfx& g, const std::string& text, int maxWidth, int bottomY, bool shadow, SDL_Color color) {
+void setInputHintMode(bool controller) { gControllerHintMode = controller; }
+void setInputHintsEnabled(bool enabled) { gShowInputHints = enabled; }
+bool inputHintsEnabled() { return gShowInputHints; }
+bool controllerHintMode() { return gControllerHintMode; }
+
+std::string formatInputHint(const std::string& text) {
+    if (gControllerHintMode) return text;
+    std::string result = text;
+    auto replaceAll = [&](const std::string& from, const std::string& to) {
+        size_t pos = 0;
+        while ((pos = result.find(from, pos)) != std::string::npos) {
+            result.replace(pos, from.size(), to);
+            pos += to.size();
+        }
+    };
+    auto replaceToken = [&](const std::string& token, const std::string& replacement) {
+        size_t pos = 0;
+        while ((pos = result.find(token, pos)) != std::string::npos) {
+            const auto isWord = [](unsigned char c) { return std::isalnum(c) || c == '_'; };
+            const bool leftBoundary = pos == 0 || !isWord(static_cast<unsigned char>(result[pos - 1]));
+            const size_t after = pos + token.size();
+            const bool rightBoundary = after == result.size() ||
+                                       !isWord(static_cast<unsigned char>(result[after]));
+            if (leftBoundary && rightBoundary) {
+                result.replace(pos, token.size(), replacement);
+                pos += replacement.size();
+            } else {
+                pos += token.size();
+            }
+        }
+    };
+
+    replaceAll("D-pad / arrows", "Arrow keys");
+    replaceAll("D-pad / šipky", "Šipky");
+    replaceAll("D-pad", "Arrow keys");
+    replaceToken("Start", "Enter");
+    replaceToken("Back", "Esc");
+    replaceToken("A", "Enter");
+    replaceToken("B", "Esc");
+    replaceToken("X", "F1");
+    replaceToken("Y", "F2");
+    return result;
+}
+
+void drawHint(const Gfx& g, const std::string& text, int maxWidth, int bottomY, bool shadow,
+              SDL_Color color, bool keybinds) {
     if (!g.font) return;
-    const std::vector<std::string> lines = fitSegments(g.font, localizeText(text), maxWidth, 3);
+    if (keybinds && !gShowInputHints) return;
+    const std::vector<std::string> lines =
+        fitSegments(g.font, formatInputHint(localizeText(text)), maxWidth, 3);
     const int skip = TTF_FontLineSkip(g.font);
     int y = bottomY - (int)lines.size() * skip;
     for (const auto& l : lines) {
@@ -296,7 +345,10 @@ void OnScreenKeyboard::draw(const Gfx& g) const {
             drawText(g, label, kr.x + kr.w / 2, kr.y + (kr.h - th) / 2, SDL_Color{255, 255, 255, 255}, true);
         }
     }
-    drawHint(g, "A type    B backspace    X space    Y shift    Start done    Back cancel", g.w * 9 / 10, g.h - th);
+    drawHint(g, controllerHintMode()
+                    ? "A type    B backspace    X space    Y shift    Start done    Back cancel"
+                    : "Type    Backspace    Space (F1: space)    F2 shift    Enter done    Esc cancel",
+             g.w * 9 / 10, g.h - th);
 }
 
 // ---------------------------------------------------------------- AppForm
@@ -505,10 +557,10 @@ void AppForm::draw(const Gfx& g) const {
 #ifdef _WIN32
     if (app.type == AppType::WindowsPowerShell)
         drawHint(g, "Tip: use Start-Process -Wait so LivingDeck waits for the app to close",
-                 g.w * 9 / 10, g.h - th * 2);
+                 g.w * 9 / 10, g.h - th * 2, false, SDL_Color{150, 150, 170, 255}, false);
     else if (app.type == AppType::WindowsBatch)
         drawHint(g, "Tip: use start /wait or run the program directly so LivingDeck waits for it",
-                 g.w * 9 / 10, g.h - th * 2);
+                 g.w * 9 / 10, g.h - th * 2, false, SDL_Color{150, 150, 170, 255}, false);
 #endif
     drawHint(g, "A select    Left/Right change option    B cancel", g.w * 9 / 10, g.h - th);
 }

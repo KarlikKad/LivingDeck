@@ -299,6 +299,7 @@ int main(int argc, char** argv) {
     for (int i = 0; i < (int)themes.size(); ++i)
         if (themes[i].name == "LivingDeck Light") themeIndex = i;
     int keyboardLayout = 0;  // 0 QWERTY, 1 QWERTZ, 2 ABCD
+    bool showInputHints = true;
     std::string language;
     bool askLanguage = false;
     WallpaperSettings wallpaper;
@@ -314,6 +315,7 @@ int main(int argc, char** argv) {
         out.theme = themes[themeIndex].name;
         out.language = language;
         out.keyboardLayout = keyboardLayout;
+        out.showInputHints = showInputHints;
         out.wallpaper = wallpaper.path;
         out.wallpaperSlideshow = wallpaper.slideshow;
         out.wallpaperMode = wallpaperModeName(wallpaper.mode);
@@ -339,6 +341,8 @@ int main(int argc, char** argv) {
         askLanguage = !settingsBroken && language.empty();
         if (language == "en" || language == "cs") setLanguage(language);
         keyboardLayout = saved.keyboardLayout;
+        showInputHints = saved.showInputHints;
+        setInputHintsEnabled(showInputHints);
         wallpaper.path = saved.wallpaper;
         wallpaper.slideshow = saved.wallpaperSlideshow;
         wallpaper.mode = wallpaperModeFromName(saved.wallpaperMode);
@@ -401,6 +405,7 @@ int main(int argc, char** argv) {
     ctx.themes = &themes;
     ctx.themeIndex = &themeIndex;
     ctx.keyboardLayout = &keyboardLayout;
+    ctx.showInputHints = &showInputHints;
     ctx.language = &language;
     ctx.saveSettings = saveSettings;
     ctx.setStatus = setStatus;
@@ -699,6 +704,7 @@ int main(int argc, char** argv) {
                     }
                     break;
                 case SDL_KEYDOWN:
+                    setInputHintMode(false);
                     switch (e.key.keysym.sym) {
                         case SDLK_LEFT:  press(Btn::Left); break;
                         case SDLK_RIGHT: press(Btn::Right); break;
@@ -757,6 +763,7 @@ int main(int argc, char** argv) {
                     }
                     break;
                 case SDL_CONTROLLERBUTTONDOWN:
+                    setInputHintMode(true);
                     switch (e.cbutton.button) {
                         case SDL_CONTROLLER_BUTTON_DPAD_LEFT:  press(Btn::Left); break;
                         case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: press(Btn::Right); break;
@@ -783,6 +790,7 @@ int main(int argc, char** argv) {
                         if (v != state) {
                             state = v;
                         if (v != 0) {
+                            setInputHintMode(true);
                             if (axis == SDL_CONTROLLER_AXIS_LEFTX) press(v < 0 ? Btn::Left : Btn::Right);
                             else press(v < 0 ? Btn::Up : Btn::Down);
                         }
@@ -791,6 +799,7 @@ int main(int argc, char** argv) {
                 }
                 case SDL_JOYBUTTONDOWN:
                     if (!rawPads.empty() && isOpen(e.jbutton.which)) {
+                        setInputHintMode(true);
                         switch (e.jbutton.button) {
                             case 0: press(Btn::A); break;
                             case 1: press(Btn::B); break;
@@ -809,6 +818,7 @@ int main(int argc, char** argv) {
                 case SDL_JOYHATMOTION:
                     if (!rawPads.empty() && isOpen(e.jhat.which) &&
                         e.jhat.hat == 0) {
+                        if (e.jhat.value != SDL_HAT_CENTERED) setInputHintMode(true);
                         if (e.jhat.value & SDL_HAT_LEFT) press(Btn::Left);
                         else if (e.jhat.value & SDL_HAT_RIGHT) press(Btn::Right);
                         else if (e.jhat.value & SDL_HAT_UP) press(Btn::Up);
@@ -824,6 +834,7 @@ int main(int argc, char** argv) {
                         if (v != state) {
                             state = v;
                             if (v != 0) {
+                                setInputHintMode(true);
                                 if (e.jaxis.axis == 0) press(v < 0 ? Btn::Left : Btn::Right);
                                 else press(v < 0 ? Btn::Up : Btn::Down);
                             }

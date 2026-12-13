@@ -16,6 +16,11 @@ struct Gfx { SDL_Renderer* ren; TTF_Font* font; int w, h; };
 int textHeight(const Gfx& g);
 void fillRect(const Gfx& g, SDL_Rect r, SDL_Color c);
 void dimScreen(const Gfx& g);
+void setInputHintMode(bool controller);
+void setInputHintsEnabled(bool enabled);
+bool inputHintsEnabled();
+std::string formatInputHint(const std::string& text);
+bool controllerHintMode();
 
 class FileBrowser;
 class InstalledPicker;
@@ -27,7 +32,7 @@ void clearTextCache();
 // A hint line such as "A choose    B back" near the bottom edge. The parts (separated by two or more spaces)
 // are wrapped onto up to 3 lines of at most maxWidth pixels, ending at bottomY.
 void drawHint(const Gfx& g, const std::string& text, int maxWidth, int bottomY, bool shadow = false,
-              SDL_Color color = SDL_Color{150, 150, 170, 255});
+              SDL_Color color = SDL_Color{150, 150, 170, 255}, bool keybinds = true);
 
 // Fade/slide for everything drawn through the helpers below (menus, forms, keyboards): content is drawn at
 // `alpha` (0..1) and `offsetY` pixels lower; the dark backdrop uses `backdropAlpha`. Reset with (1, 0, 1).

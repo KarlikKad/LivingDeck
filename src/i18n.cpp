@@ -61,6 +61,7 @@ const std::unordered_map<std::string, std::string>& translations() {
         {"Normal", "Normálně"},
         {"Slow", "Pomalu"},
         {"Show app icons: ", "Zobrazovat ikony aplikací: "},
+        {"Show keybind hints: ", "Zobrazovat nápovědu ovládání: "},
         {"Tile opacity: ", "Neprůhlednost dlaždic: "},
         {"Layout: ", "Rozvržení: "},
         {"2 rows, scroll sideways", "2 řady, posun do stran"},
@@ -202,6 +203,7 @@ std::string localizeText(const std::string& text) {
     // Keep user-provided filenames and names intact while translating their labels.
     for (const auto& pair : {std::pair<const char*, const char*>{"Keyboard layout: ", "Rozložení klávesnice: "},
                              {"Show app icons: ", "Zobrazovat ikony aplikací: "},
+                             {"Show keybind hints: ", "Zobrazovat nápovědu ovládání: "},
                              {"Tile opacity: ", "Neprůhlednost dlaždic: "},
                              {"Layout: ", "Rozvržení: "},
                              {"Animations: ", "Animace: "},

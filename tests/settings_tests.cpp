@@ -56,13 +56,13 @@ int main() {
                 "older settings should retain values and request a language choice");
 
         const std::string valid =
-            R"({"theme":"Ocean","language":"cs","keyboardLayout":"qwertz","wallpaperDim":55,"showIcons":false,"tileOpacity":75,"tileLayout":"grid","animations":"fast"})";
+            R"({"theme":"Ocean","language":"cs","keyboardLayout":"qwertz","wallpaperDim":55,"showIcons":false,"showInputHints":false,"tileOpacity":75,"tileLayout":"grid","animations":"fast"})";
         writeFile(path, valid);
         require(loadUserSettings(path, settings, error), "valid settings should load: " + error);
         require(settings.theme == "Ocean" && settings.keyboardLayout == 1,
                 "string settings fields should load");
         require(settings.language == "cs", "language preference should load");
-        require(settings.wallpaperDim == 55 && !settings.showIcons &&
+        require(settings.wallpaperDim == 55 && !settings.showIcons && !settings.showInputHints &&
                 settings.tileOpacity == 75 && settings.tileLayout == "grid" &&
                 settings.animations == "fast", "typed settings values should load");
 
@@ -75,6 +75,7 @@ int main() {
             R"({"keyboardLayout":"dvorak"})",
             R"({"wallpaperDim":"dark"})",
             R"({"showIcons":"no"})",
+            R"({"showInputHints":"no"})",
             R"({"tileOpacity":false})",
             R"({"tileLayout":"diagonal"})",
             R"({"animations":"instant"})",
@@ -87,6 +88,7 @@ int main() {
             require(!error.empty(), "invalid settings should report an error");
             require(settings.theme == previous.theme &&
                     settings.keyboardLayout == previous.keyboardLayout &&
+                    settings.showInputHints == previous.showInputHints &&
                     settings.tileOpacity == previous.tileOpacity,
                     "invalid settings must not partially replace current settings");
             require(readFile(path) == invalid, "invalid settings file must not be overwritten");
@@ -102,6 +104,7 @@ int main() {
         settings.language = "en";
         settings.wallpaper = "/tmp/wallpaper.png";
         settings.showIcons = false;
+        settings.showInputHints = false;
         settings.tileOpacity = 66;
         settings.animations = "slow";
         require(saveUserSettings(path, settings), "valid settings should save");
@@ -111,6 +114,7 @@ int main() {
                 reloaded.language == settings.language &&
                 reloaded.wallpaper == settings.wallpaper &&
                 reloaded.showIcons == settings.showIcons &&
+                reloaded.showInputHints == settings.showInputHints &&
                 reloaded.tileOpacity == settings.tileOpacity &&
                 reloaded.animations == settings.animations,
                 "saved settings should survive a JSON round trip");

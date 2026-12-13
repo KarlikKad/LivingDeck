@@ -13,6 +13,7 @@ int main() {
            "Vyberte jazyk. Později jej můžete změnit v Nastavení.");
     assert(localizeText("Keyboard layout: QWERTZ") == "Rozložení klávesnice: QWERTZ");
     assert(localizeText("Show app icons: On") == "Zobrazovat ikony aplikací: Zapnuto");
+    assert(localizeText("Show keybind hints: Off") == "Zobrazovat nápovědu ovládání: Vypnuto");
     assert(localizeText("Layout: 2 rows, scroll sideways") == "Rozvržení: 2 řady, posun do stran");
     assert(localizeText("Animations: Off") == "Animace: Vypnuto");
     assert(localizeText("Image: none") == "Obrázek: žádný");
