@@ -149,7 +149,7 @@ The release workflow builds packages for Linux and Windows and publishes them on
 the latest release whenever a version tag is pushed. Choose **Settings → Check
 for updates** to check for a newer stable release. If one is available, choose
 the displayed version to open the release page and install the package for your
-platform. Linux package installs require `curl`; Windows uses the system
+platform. Update checks on Linux require `curl`; Windows uses the system
 `curl.exe`. For source code and project details, see the
 [LivingDeck repository](https://github.com/KarlikKad/LivingDeck).
 

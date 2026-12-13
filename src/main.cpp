@@ -420,12 +420,12 @@ int main(int argc, char** argv) {
     ctx.checkUpdates = [&]() {
         if (updateCheck.valid() &&
             updateCheck.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-            setStatus("An update check is already running");
+            setStatus(localizeText("An update check is already running"));
             return;
         }
         updateUrl.clear();
         updateStatus = "Checking for updates...";
-        setStatus(updateStatus);
+        setStatus(localizeText(updateStatus));
         updateCheck = std::async(std::launch::async, [] {
             return checkForUpdate(LIVINGDECK_VERSION);
         });
@@ -434,9 +434,9 @@ int main(int argc, char** argv) {
         if (updateUrl.empty()) return;
 #if SDL_VERSION_ATLEAST(2, 0, 14)
         if (SDL_OpenURL(updateUrl.c_str()) != 0)
-            setStatus("Could not open the release page");
+            setStatus(localizeText("Could not open the release page"));
 #else
-        setStatus("Open the LivingDeck release page in your browser");
+        setStatus(localizeText("Open the LivingDeck release page in your browser"));
 #endif
     };
     ctx.deleteApp = [&](int idx) {
