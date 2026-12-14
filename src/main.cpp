@@ -215,12 +215,19 @@ static SDL_Texture* loadIconTexture(SDL_Renderer* ren, const std::string& path, 
 
 #ifdef _WIN32
 // Windows apps store their icons in executable resources rather than in icon folders.
-static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string& path, int& w, int& h) {
+static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string& path, int& w, int& h,
+                                           int iconIndex = 0) {
     const int pathLen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
     if (pathLen <= 1) return nullptr;
     std::wstring widePath(static_cast<size_t>(pathLen), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, widePath.data(), pathLen);
     widePath.pop_back();
+    const DWORD expandedLen = ExpandEnvironmentStringsW(widePath.c_str(), nullptr, 0);
+    if (expandedLen > 1) {
+        std::wstring expandedPath(expandedLen, L'\0');
+        if (ExpandEnvironmentStringsW(widePath.c_str(), expandedPath.data(), expandedLen))
+            widePath.assign(expandedPath.c_str());
+    }
     wchar_t resolvedPath[MAX_PATH]{};
     const DWORD resolvedLen = SearchPathW(nullptr, widePath.c_str(), nullptr, MAX_PATH,
                                           resolvedPath, nullptr);
@@ -229,7 +236,7 @@ static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string&
 
     constexpr int side = 256;
     HICON icon = nullptr;
-    if (!PrivateExtractIconsW(widePath.c_str(), 0, side, side, &icon, nullptr, 1, LR_DEFAULTCOLOR) ||
+    if (!PrivateExtractIconsW(widePath.c_str(), iconIndex, side, side, &icon, nullptr, 1, LR_DEFAULTCOLOR) ||
         !icon) return nullptr;
 
     BITMAPINFO bitmapInfo{};
@@ -435,7 +442,25 @@ int main(int argc, char** argv) {
         for (size_t i = 0; i < entries.size(); ++i) {
 #ifdef _WIN32
             std::error_code iconEc;
-            if (!entries[i].icon.empty() &&
+            constexpr char windowsResourceIconPrefix[] = "windows-resource-icon:";
+            if (entries[i].icon.rfind(windowsResourceIconPrefix, 0) == 0) {
+                const size_t indexStart = sizeof(windowsResourceIconPrefix) - 1;
+                const size_t separator = entries[i].icon.find(':', indexStart);
+                if (separator != std::string::npos) {
+                    try {
+                        size_t parsed = 0;
+                        const int iconIndex = std::stoi(
+                            entries[i].icon.substr(indexStart, separator - indexStart), &parsed);
+                        if (parsed == separator - indexStart) {
+                            iconTex[i] = loadWindowsIconTexture(
+                                ren, entries[i].icon.substr(separator + 1), iconW[i], iconH[i],
+                                iconIndex);
+                        }
+                    } catch (const std::exception&) {
+                        // Ignore malformed stored shortcut icon metadata and use the target icon.
+                    }
+                }
+            } else if (!entries[i].icon.empty() &&
                 std::filesystem::is_regular_file(entries[i].icon, iconEc)) {
                 iconTex[i] = loadIconTexture(ren, entries[i].icon, iconW[i], iconH[i]);
             }

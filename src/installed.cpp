@@ -224,15 +224,22 @@ std::vector<InstalledApp> scanInstalledApps() {
                 if (SUCCEEDED(link->QueryInterface(IID_IPersistFile, reinterpret_cast<void**>(&file)))) {
                     if (SUCCEEDED(file->Load(it->path().c_str(), STGM_READ))) {
                         wchar_t target[MAX_PATH]{}, description[256]{}, arguments[1024]{};
+                        wchar_t iconLocation[MAX_PATH]{};
+                        int iconIndex = 0;
                         WIN32_FIND_DATAW data{};
                         if (SUCCEEDED(link->GetPath(target, MAX_PATH, &data, SLGP_RAWPATH)) && target[0]) {
                             link->GetDescription(description, 256);
                             link->GetArguments(arguments, 1024);
+                            link->GetIconLocation(iconLocation, MAX_PATH, &iconIndex);
                             std::vector<std::string> args;
                             if (arguments[0]) args.push_back(utf8(arguments));
                             const std::string name = description[0] ? utf8(description) : it->path().stem().string();
+                            const std::string icon = iconLocation[0]
+                                ? "windows-resource-icon:" + std::to_string(iconIndex) + ":" +
+                                      utf8(iconLocation)
+                                : std::string{};
                             result.push_back(InstalledApp{name, AppType::Binary, utf8(target),
-                                                          std::move(args), "Start Menu"});
+                                                          std::move(args), "Start Menu", icon});
                         }
                     }
                     file->Release();
