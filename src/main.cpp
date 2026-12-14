@@ -752,7 +752,7 @@ int main(int argc, char** argv) {
                 setStatus(localizeText(updateStatus));
             } else {
                 updateStatus = "Update download failed";
-                setStatus(localizeText(result.error));
+                setStatus(localizeText(updateStatus));
             }
         }
 #if SDL_IMAGE_VERSION_ATLEAST(2, 6, 0)
