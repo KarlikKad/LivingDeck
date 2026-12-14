@@ -94,43 +94,16 @@ void footer(const Gfx& g, const Panel& p) {
 // ---------------------------------------------------------------- SettingsScreen
 
 void SettingsScreen::press(Btn b) {
-    auto toggleHints = [&]() {
-        *ctx.showInputHints = !*ctx.showInputHints;
-        setInputHintsEnabled(*ctx.showInputHints);
-        ctx.saveSettings();
-    };
     switch (b) {
-        case Btn::Up:   row = (row + 8) % 9; break;
-        case Btn::Down: row = (row + 1) % 9; break;
-        case Btn::Left:
-        case Btn::Right:
-            if (row == 3) {
-                *ctx.keyboardLayout = (*ctx.keyboardLayout + (b == Btn::Right ? 1 : 2)) % 3;
-                ctx.saveSettings();
-            } else if (row == 5) {
-                *ctx.language = *ctx.language == "cs" ? "en" : "cs";
-                setLanguage(*ctx.language);
-                ctx.saveSettings();
-            } else if (row == 6) toggleHints();
-            break;
+        case Btn::Up:   row = (row + 5) % 6; break;
+        case Btn::Down: row = (row + 1) % 6; break;
         case Btn::A:
             if (row == 0) next = std::make_unique<ThemesScreen>(ctx);
             else if (row == 1) next = std::make_unique<WallpaperScreen>(ctx);
             else if (row == 2) next = std::make_unique<TilesScreen>(ctx);
-            else if (row == 3) { *ctx.keyboardLayout = (*ctx.keyboardLayout + 1) % 3; ctx.saveSettings(); }
-            else if (row == 4) next = std::make_unique<AppsScreen>(ctx);
-            else if (row == 5) {
-                *ctx.language = *ctx.language == "cs" ? "en" : "cs";
-                setLanguage(*ctx.language);
-                ctx.saveSettings();
-            } else if (row == 6) toggleHints();
-            else if (row == 7) {
-                if (ctx.updateUrl && !ctx.updateUrl->empty()) {
-                    if (ctx.openUpdatePage) ctx.openUpdatePage();
-                } else if (ctx.checkUpdates) {
-                    ctx.checkUpdates();
-                }
-            } else closed = true;
+            else if (row == 3) next = std::make_unique<AppsScreen>(ctx);
+            else if (row == 4) next = std::make_unique<GeneralSettingsScreen>(ctx);
+            else closed = true;
             break;
         case Btn::B:
         case Btn::Back: closed = true; break;
@@ -139,21 +112,70 @@ void SettingsScreen::press(Btn b) {
 }
 
 void SettingsScreen::draw(const Gfx& g, const Theme& theme) const {
-    Panel p = beginPanel(g, theme, "Settings", 9, "D-pad / arrows select    A choose    B close");
-    const char* layoutName = *ctx.keyboardLayout == 0 ? "QWERTY" : (*ctx.keyboardLayout == 1 ? "QWERTZ" : "ABCD");
+    Panel p = beginPanel(g, theme, "Settings", 6, "D-pad / arrows select    A choose    B close");
     menuRow(g, theme, p, row == 0, "Themes  >", 0);
     menuRow(g, theme, p, row == 1, "Wallpaper  >", 1);
     menuRow(g, theme, p, row == 2, "Tiles  >", 2);
-    menuRow(g, theme, p, row == 3, std::string("Keyboard layout: ") + layoutName, 3);
-    menuRow(g, theme, p, row == 4, "Apps  >", 4);
-    menuRow(g, theme, p, row == 5,
-            std::string("Language: <  ") + (*ctx.language == "cs" ? "Čeština" : "English") + "  >", 5);
-    menuRow(g, theme, p, row == 6,
-            std::string("Show keybind hints: ") + (*ctx.showInputHints ? "On" : "Off"), 6);
-    menuRow(g, theme, p, row == 7,
-            ctx.updateStatus && !ctx.updateStatus->empty()
-                ? *ctx.updateStatus : "Check for updates", 7);
-    menuRow(g, theme, p, row == 8, "Done", 8);
+    menuRow(g, theme, p, row == 3, "Apps  >", 3);
+    menuRow(g, theme, p, row == 4, "General  >", 4);
+    menuRow(g, theme, p, row == 5, "Done", 5);
+    footer(g, p);
+}
+
+void GeneralSettingsScreen::press(Btn b) {
+    auto toggleHints = [&]() {
+        *ctx.showInputHints = !*ctx.showInputHints;
+        setInputHintsEnabled(*ctx.showInputHints);
+        ctx.saveSettings();
+    };
+    auto toggleLanguage = [&]() {
+        *ctx.language = *ctx.language == "cs" ? "en" : "cs";
+        setLanguage(*ctx.language);
+        ctx.saveSettings();
+    };
+    switch (b) {
+        case Btn::Up: row = (row + 4) % 5; break;
+        case Btn::Down: row = (row + 1) % 5; break;
+        case Btn::Left:
+        case Btn::Right:
+            if (row == 0) toggleLanguage();
+            else if (row == 1) toggleHints();
+            else if (row == 2) {
+                *ctx.keyboardLayout = (*ctx.keyboardLayout + (b == Btn::Right ? 1 : 2)) % 3;
+                ctx.saveSettings();
+            }
+            break;
+        case Btn::A:
+            if (row == 0) toggleLanguage();
+            else if (row == 1) toggleHints();
+            else if (row == 2) {
+                *ctx.keyboardLayout = (*ctx.keyboardLayout + 1) % 3;
+                ctx.saveSettings();
+            } else if (row == 3) {
+                if (ctx.updateAction) ctx.updateAction();
+            } else closed = true;
+            break;
+        case Btn::B:
+        case Btn::Back: closed = true; break;
+        default: break;
+    }
+}
+
+void GeneralSettingsScreen::draw(const Gfx& g, const Theme& theme) const {
+    Panel p = beginPanel(g, theme, "General", 5, "A / Left / Right change    B back");
+    const char* layoutName = *ctx.keyboardLayout == 0 ? "QWERTY" : (*ctx.keyboardLayout == 1 ? "QWERTZ" : "ABCD");
+    std::string updateLabel = ctx.updateStatus && !ctx.updateStatus->empty()
+        ? *ctx.updateStatus : "Check for updates";
+    const std::string availablePrefix = "Update available: ";
+    if (updateLabel.compare(0, availablePrefix.size(), availablePrefix) == 0)
+        updateLabel = "Download update: " + updateLabel.substr(availablePrefix.size());
+    menuRow(g, theme, p, row == 0,
+            std::string("Language: <  ") + (*ctx.language == "cs" ? "Čeština" : "English") + "  >", 0);
+    menuRow(g, theme, p, row == 1,
+            std::string("Show button tips: ") + (*ctx.showInputHints ? "On" : "Off"), 1);
+    menuRow(g, theme, p, row == 2, std::string("Keyboard layout: ") + layoutName, 2);
+    menuRow(g, theme, p, row == 3, updateLabel, 3);
+    menuRow(g, theme, p, row == 4, "Back", 4);
     footer(g, p);
 }
 

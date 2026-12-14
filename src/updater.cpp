@@ -3,16 +3,13 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cstdio>
+#include <filesystem>
 #include <sstream>
 #include <vector>
 
-#ifdef _WIN32
-#define popen _popen
-#define pclose _pclose
-#else
 #include <sys/wait.h>
-#endif
 
 namespace {
 
@@ -39,11 +36,16 @@ bool versionParts(const std::string& version, std::vector<unsigned long>& parts)
 }
 
 bool curlSucceeded(int status) {
-#ifdef _WIN32
-    return status == 0;
-#else
     return status != -1 && WIFEXITED(status) && WEXITSTATUS(status) == 0;
-#endif
+}
+
+std::string shellQuote(const std::string& value) {
+    std::string quoted = "'";
+    for (char c : value) {
+        if (c == '\'') quoted += "'\\''";
+        else quoted += c;
+    }
+    return quoted + "'";
 }
 
 }  // namespace
@@ -58,19 +60,12 @@ bool isNewerVersion(const std::string& candidate, const std::string& current) {
     return candidateParts > currentParts;
 }
 
-UpdateCheckResult checkForUpdate(const std::string& currentVersion) {
+UpdateCheckResult checkForUpdate(const std::string& currentVersion, bool appImageInstall) {
     UpdateCheckResult result;
-#ifdef _WIN32
     const char* command =
-        "curl.exe --fail --silent --show-error --max-time 8 "
-        "-H \"Accept: application/vnd.github+json\" -H \"User-Agent: LivingDeck\" "
-        "https://api.github.com/repos/KarlikKad/LivingDeck/releases/latest 2>NUL";
-#else
-    const char* command =
-        "curl --fail --silent --show-error --max-time 8 "
+        "curl --fail --silent --show-error --location --max-time 12 "
         "-H 'Accept: application/vnd.github+json' -H 'User-Agent: LivingDeck' "
         "https://api.github.com/repos/KarlikKad/LivingDeck/releases/latest 2>/dev/null";
-#endif
     FILE* pipe = popen(command, "r");
     if (!pipe) {
         result.error = "Could not start curl";
@@ -99,6 +94,21 @@ UpdateCheckResult checkForUpdate(const std::string& currentVersion) {
             return result;
         }
         result.latestVersion = release["tag_name"].get<std::string>();
+        if (appImageInstall && release.contains("assets") && release["assets"].is_array()) {
+            const std::string suffix = "-x86_64.AppImage";
+            for (const auto& asset : release["assets"]) {
+                if (!asset.is_object() || !asset.contains("name") || !asset["name"].is_string() ||
+                    !asset.contains("browser_download_url") || !asset["browser_download_url"].is_string())
+                    continue;
+                const std::string name = asset["name"].get<std::string>();
+                if (name.size() > suffix.size() &&
+                    name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0) {
+                    result.downloadUrl = asset["browser_download_url"].get<std::string>();
+                    result.installSupported = true;
+                    break;
+                }
+            }
+        }
     } catch (const std::exception&) {
         result.error = "Could not read the GitHub release information";
         return result;
@@ -107,5 +117,37 @@ UpdateCheckResult checkForUpdate(const std::string& currentVersion) {
     result.success = true;
     result.updateAvailable = isNewerVersion(result.latestVersion, currentVersion);
     if (!result.updateAvailable) result.latestVersion.clear();
+    return result;
+}
+
+UpdateDownloadResult downloadUpdate(const std::string& url) {
+    UpdateDownloadResult result;
+    if (url.rfind("https://github.com/KarlikKad/LivingDeck/releases/download/", 0) != 0) {
+        result.error = "The release download URL was not trusted";
+        return result;
+    }
+    std::error_code ec;
+    const std::filesystem::path destination =
+        std::filesystem::temp_directory_path(ec) / "LivingDeck-update.AppImage";
+    if (ec) {
+        result.error = "Could not locate a temporary folder";
+        return result;
+    }
+    const std::string file = destination.string();
+    const std::string command = "curl --fail --silent --show-error --location --max-time 300 "
+        "-H 'User-Agent: LivingDeck' -o " + shellQuote(file) + " " + shellQuote(url) + " 2>/dev/null";
+    if (!curlSucceeded(std::system(command.c_str()))) {
+        std::filesystem::remove(destination, ec);
+        result.error = "Could not download the update";
+        return result;
+    }
+    const auto size = std::filesystem::file_size(destination, ec);
+    if (ec || size == 0) {
+        std::filesystem::remove(destination, ec);
+        result.error = "The downloaded update was empty";
+        return result;
+    }
+    result.success = true;
+    result.filePath = file;
     return result;
 }
