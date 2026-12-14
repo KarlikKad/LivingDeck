@@ -761,14 +761,14 @@ int main(int argc, char** argv) {
             startup.cb = sizeof(startup);
             PROCESS_INFORMATION helper{};
             if (!CreateProcessW(appPath.c_str(), command.data(), nullptr, nullptr, TRUE,
-                                CREATE_NO_WINDOW, nullptr, nullptr, &startup, &helper)) {
+                                CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, nullptr,
+                                &startup, &helper)) {
                 CloseHandle(parentWaitHandle);
                 std::filesystem::remove(marker, markerError);
                 setStatus(localizeText("Could not start the update installer"));
                 return;
             }
             CloseHandle(parentWaitHandle);
-            CloseHandle(helper.hThread);
             {
                 std::ofstream out(marker, std::ios::trunc);
                 out << helper.dwProcessId << '\n';
@@ -780,6 +780,14 @@ int main(int argc, char** argv) {
                     return;
                 }
             }
+            if (ResumeThread(helper.hThread) == static_cast<DWORD>(-1)) {
+                TerminateProcess(helper.hProcess, 1);
+                CloseHandle(helper.hProcess);
+                std::filesystem::remove(marker, markerError);
+                setStatus(localizeText("Could not start the update installer"));
+                return;
+            }
+            CloseHandle(helper.hThread);
             CloseHandle(helper.hProcess);
             updateStatus = "Installing update";
             updateHandoffStarted = true;
