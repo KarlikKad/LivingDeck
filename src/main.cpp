@@ -22,6 +22,12 @@
 
 #ifndef _WIN32
 #include <unistd.h>
+#else
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <shellapi.h>
 #endif
 
 #include "config.hpp"
@@ -206,6 +212,55 @@ static SDL_Texture* loadIconTexture(SDL_Renderer* ren, const std::string& path, 
     return tex;
 }
 
+#ifdef _WIN32
+// Windows apps store their icons in executable resources rather than in icon folders.
+static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string& path, int& w, int& h) {
+    const int pathLen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+    if (pathLen <= 1) return nullptr;
+    std::wstring widePath(static_cast<size_t>(pathLen), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, widePath.data(), pathLen);
+    widePath.pop_back();
+
+    SHFILEINFOW info{};
+    if (!SHGetFileInfoW(widePath.c_str(), 0, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON) ||
+        !info.hIcon) return nullptr;
+
+    constexpr int side = 256;
+    BITMAPINFO bitmapInfo{};
+    bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bitmapInfo.bmiHeader.biWidth = side;
+    bitmapInfo.bmiHeader.biHeight = -side;
+    bitmapInfo.bmiHeader.biPlanes = 1;
+    bitmapInfo.bmiHeader.biBitCount = 32;
+    bitmapInfo.bmiHeader.biCompression = BI_RGB;
+    void* pixels = nullptr;
+    HBITMAP bitmap = CreateDIBSection(nullptr, &bitmapInfo, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    HDC dc = bitmap ? CreateCompatibleDC(nullptr) : nullptr;
+    HGDIOBJ oldBitmap = dc ? SelectObject(dc, bitmap) : nullptr;
+    if (!dc || !pixels || !DrawIconEx(dc, 0, 0, info.hIcon, side, side, 0, nullptr, DI_NORMAL)) {
+        if (oldBitmap) SelectObject(dc, oldBitmap);
+        if (dc) DeleteDC(dc);
+        if (bitmap) DeleteObject(bitmap);
+        DestroyIcon(info.hIcon);
+        return nullptr;
+    }
+
+    SDL_Surface* surface = SDL_CreateRGBSurfaceWithFormatFrom(
+        pixels, side, side, 32, side * 4, SDL_PIXELFORMAT_BGRA32);
+    SDL_Texture* texture = nullptr;
+    if (surface) {
+        texture = SDL_CreateTextureFromSurface(ren, surface);
+        SDL_FreeSurface(surface);
+    }
+    SelectObject(dc, oldBitmap);
+    DeleteDC(dc);
+    DeleteObject(bitmap);
+    DestroyIcon(info.hIcon);
+    if (texture) { w = side; h = side; }
+    return texture;
+}
+#endif
+
 int main(int argc, char** argv) {
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
@@ -259,8 +314,12 @@ int main(int argc, char** argv) {
         iconH.assign(entries.size(), 0);
         if (!tileStyle.showIcons) return;
         for (size_t i = 0; i < entries.size(); ++i) {
+#ifdef _WIN32
+            iconTex[i] = loadWindowsIconTexture(ren, entries[i].target, iconW[i], iconH[i]);
+#else
             const std::string file = findIconFile(entries[i]);
             if (!file.empty()) iconTex[i] = loadIconTexture(ren, file, iconW[i], iconH[i]);
+#endif
         }
     };
 
