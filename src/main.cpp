@@ -196,13 +196,13 @@ static SDL_Texture* loadIconTexture(SDL_Renderer* ren, const std::string& path, 
     const int maxSide = 256;
     if (surf->w > maxSide || surf->h > maxSide) {
         const double scale = double(maxSide) / std::max(surf->w, surf->h);
-        SDL_Surface* small = SDL_CreateRGBSurfaceWithFormat(0, std::max(1, int(surf->w * scale)),
-                                                            std::max(1, int(surf->h * scale)), 32,
-                                                            SDL_PIXELFORMAT_ARGB8888);
-        if (small) {
-            SDL_BlitScaled(surf, nullptr, small, nullptr);
+        SDL_Surface* smallSurface = SDL_CreateRGBSurfaceWithFormat(0, std::max(1, int(surf->w * scale)),
+                                                                   std::max(1, int(surf->h * scale)), 32,
+                                                                   SDL_PIXELFORMAT_ARGB8888);
+        if (smallSurface) {
+            SDL_BlitScaled(surf, nullptr, smallSurface, nullptr);
             SDL_FreeSurface(surf);
-            surf = small;
+            surf = smallSurface;
         }
     }
     SDL_Texture* tex = SDL_CreateTextureFromSurface(ren, surf);
