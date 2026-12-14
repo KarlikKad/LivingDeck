@@ -221,11 +221,11 @@ static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string&
     MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, widePath.data(), pathLen);
     widePath.pop_back();
 
-    SHFILEINFOW info{};
-    if (!SHGetFileInfoW(widePath.c_str(), 0, &info, sizeof(info), SHGFI_ICON | SHGFI_LARGEICON) ||
-        !info.hIcon) return nullptr;
-
     constexpr int side = 256;
+    HICON icon = nullptr;
+    if (!PrivateExtractIconsW(widePath.c_str(), 0, side, side, &icon, nullptr, 1, LR_DEFAULTCOLOR) ||
+        !icon) return nullptr;
+
     BITMAPINFO bitmapInfo{};
     bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bitmapInfo.bmiHeader.biWidth = side;
@@ -237,11 +237,12 @@ static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string&
     HBITMAP bitmap = CreateDIBSection(nullptr, &bitmapInfo, DIB_RGB_COLORS, &pixels, nullptr, 0);
     HDC dc = bitmap ? CreateCompatibleDC(nullptr) : nullptr;
     HGDIOBJ oldBitmap = dc ? SelectObject(dc, bitmap) : nullptr;
-    if (!dc || !pixels || !DrawIconEx(dc, 0, 0, info.hIcon, side, side, 0, nullptr, DI_NORMAL)) {
+    if (pixels) ZeroMemory(pixels, side * side * 4);
+    if (!dc || !pixels || !DrawIconEx(dc, 0, 0, icon, side, side, 0, nullptr, DI_NORMAL)) {
         if (oldBitmap) SelectObject(dc, oldBitmap);
         if (dc) DeleteDC(dc);
         if (bitmap) DeleteObject(bitmap);
-        DestroyIcon(info.hIcon);
+        DestroyIcon(icon);
         return nullptr;
     }
 
@@ -255,7 +256,7 @@ static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string&
     SelectObject(dc, oldBitmap);
     DeleteDC(dc);
     DeleteObject(bitmap);
-    DestroyIcon(info.hIcon);
+    DestroyIcon(icon);
     if (texture) { w = side; h = side; }
     return texture;
 }
@@ -315,7 +316,18 @@ int main(int argc, char** argv) {
         if (!tileStyle.showIcons) return;
         for (size_t i = 0; i < entries.size(); ++i) {
 #ifdef _WIN32
-            iconTex[i] = loadWindowsIconTexture(ren, entries[i].target, iconW[i], iconH[i]);
+            std::error_code iconEc;
+            if (!entries[i].icon.empty() &&
+                std::filesystem::is_regular_file(entries[i].icon, iconEc)) {
+                iconTex[i] = loadIconTexture(ren, entries[i].icon, iconW[i], iconH[i]);
+            }
+            if (!iconTex[i]) {
+                std::filesystem::path executable(entries[i].target);
+                if (!executable.has_parent_path() && !entries[i].detail.empty() &&
+                    entries[i].detail != "Start Menu")
+                    executable = std::filesystem::path(entries[i].detail) / executable;
+                iconTex[i] = loadWindowsIconTexture(ren, executable.string(), iconW[i], iconH[i]);
+            }
 #else
             const std::string file = findIconFile(entries[i]);
             if (!file.empty()) iconTex[i] = loadIconTexture(ren, file, iconW[i], iconH[i]);
