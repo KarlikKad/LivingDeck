@@ -489,6 +489,10 @@ int main(int argc, char** argv) {
             setStatus(localizeText("An update download is already running"));
             return;
         }
+        if (updateStatus == "Install updates through your package manager") {
+            setStatus(localizeText(updateStatus));
+            return;
+        }
         if (updateReadyToInstall) {
 #ifdef _WIN32
             const int pathLen = MultiByteToWideChar(CP_UTF8, 0, downloadedUpdate.c_str(), -1, nullptr, 0);
