@@ -29,6 +29,7 @@
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <shobjidl.h>
 #endif
 
 #include "config.hpp"
@@ -274,6 +275,65 @@ static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string&
     return texture;
 }
 
+static SDL_Texture* loadWindowsShortcutIconTexture(SDL_Renderer* ren, const std::string& path,
+                                                   int& w, int& h) {
+    const int pathLen = MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, nullptr, 0);
+    if (pathLen <= 1) return nullptr;
+    std::wstring widePath(static_cast<size_t>(pathLen), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, widePath.data(), pathLen);
+    widePath.pop_back();
+
+    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool uninitializeCom = SUCCEEDED(comResult);
+    SDL_Texture* texture = nullptr;
+    if (SUCCEEDED(comResult) || comResult == RPC_E_CHANGED_MODE) {
+        IShellLinkW* link = nullptr;
+        if (SUCCEEDED(CoCreateInstance(CLSID_ShellLink, nullptr, CLSCTX_INPROC_SERVER,
+                                       IID_IShellLinkW, reinterpret_cast<void**>(&link)))) {
+            IPersistFile* file = nullptr;
+            if (SUCCEEDED(link->QueryInterface(IID_IPersistFile,
+                                                reinterpret_cast<void**>(&file)))) {
+                if (SUCCEEDED(file->Load(widePath.c_str(), STGM_READ))) {
+                    wchar_t iconPath[MAX_PATH]{};
+                    int iconIndex = 0;
+                    if (SUCCEEDED(link->GetIconLocation(iconPath, MAX_PATH, &iconIndex)) &&
+                        iconPath[0]) {
+                        const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, iconPath, -1,
+                                                                nullptr, 0, nullptr, nullptr);
+                        if (utf8Len > 1) {
+                            std::string utf8Path(static_cast<size_t>(utf8Len), '\0');
+                            WideCharToMultiByte(CP_UTF8, 0, iconPath, -1, utf8Path.data(),
+                                                utf8Len, nullptr, nullptr);
+                            utf8Path.pop_back();
+                            texture = loadWindowsIconTexture(ren, utf8Path, w, h, iconIndex);
+                        }
+                    }
+                    if (!texture) {
+                        wchar_t target[MAX_PATH]{};
+                        WIN32_FIND_DATAW data{};
+                        if (SUCCEEDED(link->GetPath(target, MAX_PATH, &data, SLGP_RAWPATH)) &&
+                            target[0]) {
+                            const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, target, -1,
+                                                                    nullptr, 0, nullptr, nullptr);
+                            if (utf8Len > 1) {
+                                std::string utf8Target(static_cast<size_t>(utf8Len), '\0');
+                                WideCharToMultiByte(CP_UTF8, 0, target, -1, utf8Target.data(),
+                                                    utf8Len, nullptr, nullptr);
+                                utf8Target.pop_back();
+                                texture = loadWindowsIconTexture(ren, utf8Target, w, h);
+                            }
+                        }
+                    }
+                }
+                file->Release();
+            }
+            link->Release();
+        }
+    }
+    if (uninitializeCom) CoUninitialize();
+    return texture;
+}
+
 // Shell Launcher can restart its configured shell as soon as it exits. Use a
 // distinct exit code for update handoffs so Shell Launcher can be configured
 // to leave the shell stopped while the detached installer replaces the files.
@@ -463,6 +523,10 @@ int main(int argc, char** argv) {
             } else if (!entries[i].icon.empty() &&
                 std::filesystem::is_regular_file(entries[i].icon, iconEc)) {
                 iconTex[i] = loadIconTexture(ren, entries[i].icon, iconW[i], iconH[i]);
+            }
+            if (!iconTex[i] && entries[i].type == AppType::WindowsShortcut) {
+                iconTex[i] = loadWindowsShortcutIconTexture(
+                    ren, entries[i].target, iconW[i], iconH[i]);
             }
             if (!iconTex[i]) {
                 std::filesystem::path executable(entries[i].target);
