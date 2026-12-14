@@ -330,14 +330,14 @@ static int runWindowsUpdateHelper() {
 
     const std::filesystem::path installer(argv[2]);
     const std::filesystem::path executable(argv[3]);
-    wchar_t* pidEnd = nullptr;
-    const unsigned long parentPid = wcstoul(argv[4], &pidEnd, 10);
-    const bool validPid = parentPid != 0 && pidEnd && *pidEnd == L'\0';
+    wchar_t* handleEnd = nullptr;
+    const unsigned long long parentHandleValue = wcstoull(argv[4], &handleEnd, 10);
+    const bool validHandle = parentHandleValue != 0 && handleEnd && *handleEnd == L'\0';
     LocalFree(argv);
-    if (!validPid) return 1;
+    if (!validHandle) return 1;
 
-    HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, parentPid);
-    if (!parent) return 1;
+    HANDLE parent = reinterpret_cast<HANDLE>(
+        static_cast<std::uintptr_t>(parentHandleValue));
     WaitForSingleObject(parent, INFINITE);
     CloseHandle(parent);
 
@@ -681,19 +681,29 @@ int main(int argc, char** argv) {
             }
             const std::wstring appPath(executable, executableLength);
             const std::wstring installerPath(installer);
-            const std::wstring pid = std::to_wstring(GetCurrentProcessId());
-            std::wstring command = quoteWindowsArgument(appPath) + L" --apply-update " +
-                quoteWindowsArgument(installerPath) + L" " + quoteWindowsArgument(appPath) +
-                L" " + pid;
-            STARTUPINFOW startup{};
-            startup.cb = sizeof(startup);
-            PROCESS_INFORMATION helper{};
-            if (!CreateProcessW(appPath.c_str(), command.data(), nullptr, nullptr, FALSE,
-                                CREATE_NO_WINDOW, nullptr, nullptr, &startup, &helper)) {
+            HANDLE parentWaitHandle = nullptr;
+            if (!DuplicateHandle(GetCurrentProcess(), GetCurrentProcess(), GetCurrentProcess(),
+                                 &parentWaitHandle, SYNCHRONIZE, TRUE, 0)) {
                 std::filesystem::remove(marker, markerError);
                 setStatus(localizeText("Could not start the update installer"));
                 return;
             }
+            const std::wstring parentHandle =
+                std::to_wstring(reinterpret_cast<std::uintptr_t>(parentWaitHandle));
+            std::wstring command = quoteWindowsArgument(appPath) + L" --apply-update " +
+                quoteWindowsArgument(installerPath) + L" " + quoteWindowsArgument(appPath) +
+                L" " + parentHandle;
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION helper{};
+            if (!CreateProcessW(appPath.c_str(), command.data(), nullptr, nullptr, TRUE,
+                                CREATE_NO_WINDOW, nullptr, nullptr, &startup, &helper)) {
+                CloseHandle(parentWaitHandle);
+                std::filesystem::remove(marker, markerError);
+                setStatus(localizeText("Could not start the update installer"));
+                return;
+            }
+            CloseHandle(parentWaitHandle);
             CloseHandle(helper.hThread);
             {
                 std::ofstream out(marker, std::ios::trunc);
