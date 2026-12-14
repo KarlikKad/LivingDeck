@@ -368,8 +368,11 @@ int main(int argc, char** argv) {
     bool settingsBroken = false;
     std::function<void(const std::string&)> setStatusLater;
     std::future<UpdateCheckResult> updateCheck;
+    std::future<UpdateDownloadResult> updateDownload;
     std::string updateStatus;
-    std::string updateUrl;
+    std::string updateDownloadUrl;
+    std::string downloadedUpdate;
+    bool updateReadyToInstall = false;
     auto saveSettings = [&]() {
         if (settingsBroken) {
             if (setStatusLater)
@@ -475,28 +478,98 @@ int main(int argc, char** argv) {
     ctx.saveSettings = saveSettings;
     ctx.setStatus = setStatus;
     ctx.updateStatus = &updateStatus;
-    ctx.updateUrl = &updateUrl;
-    ctx.checkUpdates = [&]() {
+    ctx.updateAction = [&]() {
         if (updateCheck.valid() &&
             updateCheck.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
             setStatus(localizeText("An update check is already running"));
             return;
         }
-        updateUrl.clear();
+        if (updateDownload.valid() &&
+            updateDownload.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            setStatus(localizeText("An update download is already running"));
+            return;
+        }
+        if (updateReadyToInstall) {
+#ifdef _WIN32
+            const int pathLen = MultiByteToWideChar(CP_UTF8, 0, downloadedUpdate.c_str(), -1, nullptr, 0);
+            if (pathLen <= 1) {
+                setStatus(localizeText("Could not start the update installer"));
+                return;
+            }
+            std::wstring installer(static_cast<size_t>(pathLen), L'\0');
+            MultiByteToWideChar(CP_UTF8, 0, downloadedUpdate.c_str(), -1, installer.data(), pathLen);
+            installer.pop_back();
+            const auto launched = reinterpret_cast<INT_PTR>(
+                ShellExecuteW(nullptr, L"open", installer.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+            if (launched <= 32) {
+                setStatus(localizeText("Could not start the update installer"));
+                return;
+            }
+            updateStatus = "Starting the update installer";
+            running = false;
+#else
+            const char* appImage = std::getenv("APPIMAGE");
+            if (!appImage || !*appImage) {
+                setStatus(localizeText("Install updates through your package manager"));
+                return;
+            }
+            std::error_code scriptError;
+            const auto script = std::filesystem::temp_directory_path(scriptError) / "livingdeck-update.sh";
+            if (scriptError) {
+                setStatus(localizeText("Could not prepare the update"));
+                return;
+            }
+            {
+                std::ofstream out(script);
+                out << "#!/bin/sh\n"
+                       "pid=\"$1\"; source=\"$2\"; target=\"$3\"\n"
+                       "while kill -0 \"$pid\" 2>/dev/null; do sleep 0.2; done\n"
+                       "tmp=\"${target}.new\"\n"
+                       "cp \"$source\" \"$tmp\" && chmod +x \"$tmp\" && mv -f \"$tmp\" \"$target\" || exit 1\n"
+                       "\"$target\" >/dev/null 2>&1 &\n";
+                if (!out) {
+                    setStatus(localizeText("Could not prepare the update"));
+                    return;
+                }
+            }
+            std::filesystem::permissions(script, std::filesystem::perms::owner_all,
+                                         std::filesystem::perm_options::replace, scriptError);
+            if (scriptError) {
+                setStatus(localizeText("Could not prepare the update"));
+                return;
+            }
+            const std::string scriptPath = script.string();
+            const std::string parentPid = std::to_string(getpid());
+            const std::string imagePath = appImage;
+            const pid_t child = fork();
+            if (child == 0) {
+                execl("/bin/sh", "sh", scriptPath.c_str(), parentPid.c_str(),
+                      downloadedUpdate.c_str(), imagePath.c_str(), static_cast<char*>(nullptr));
+                _exit(127);
+            }
+            if (child < 0) {
+                setStatus(localizeText("Could not start the update"));
+                return;
+            }
+            updateStatus = "Installing update";
+            running = false;
+#endif
+            return;
+        }
+        if (!updateDownloadUrl.empty()) {
+            updateStatus = "Downloading update...";
+            setStatus(localizeText(updateStatus));
+            const std::string url = updateDownloadUrl;
+            updateDownload = std::async(std::launch::async, [url] { return downloadUpdate(url); });
+            return;
+        }
         updateStatus = "Checking for updates...";
         setStatus(localizeText(updateStatus));
-        updateCheck = std::async(std::launch::async, [] {
-            return checkForUpdate(LIVINGDECK_VERSION);
+        const char* appImageEnv = std::getenv("APPIMAGE");
+        const bool appImageInstall = appImageEnv && *appImageEnv;
+        updateCheck = std::async(std::launch::async, [appImageInstall] {
+            return checkForUpdate(LIVINGDECK_VERSION, appImageInstall);
         });
-    };
-    ctx.openUpdatePage = [&]() {
-        if (updateUrl.empty()) return;
-#if SDL_VERSION_ATLEAST(2, 0, 14)
-        if (SDL_OpenURL(updateUrl.c_str()) != 0)
-            setStatus(localizeText("Could not open the release page"));
-#else
-        setStatus(localizeText("Open the LivingDeck release page in your browser"));
-#endif
     };
     ctx.deleteApp = [&](int idx) {
         if (idx < 0 || idx >= (int)entries.size()) return;
@@ -651,12 +724,31 @@ int main(int argc, char** argv) {
                 updateStatus = "Update check failed";
                 setStatus(localizeText("Could not check for updates"));
             } else if (result.updateAvailable) {
-                updateStatus = "Update available: " + result.latestVersion;
-                updateUrl = kLatestReleaseUrl;
-                setStatus(localizeText("Update available: ") + result.latestVersion);
+                if (!result.installSupported) {
+                    updateStatus = "Install updates through your package manager";
+                    setStatus(localizeText(updateStatus));
+                } else {
+                    updateDownloadUrl = result.downloadUrl;
+                    updateStatus = "Update available: " + result.latestVersion;
+                    setStatus(localizeText("Update available: ") + result.latestVersion);
+                }
             } else {
                 updateStatus = "Up to date";
                 setStatus(localizeText(updateStatus));
+            }
+        }
+        if (updateDownload.valid() &&
+            updateDownload.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            const UpdateDownloadResult result = updateDownload.get();
+            if (result.success) {
+                downloadedUpdate = result.filePath;
+                updateReadyToInstall = true;
+                updateDownloadUrl.clear();
+                updateStatus = "Update downloaded - install";
+                setStatus(localizeText(updateStatus));
+            } else {
+                updateStatus = "Update download failed";
+                setStatus(localizeText(result.error));
             }
         }
 #if SDL_IMAGE_VERSION_ATLEAST(2, 6, 0)

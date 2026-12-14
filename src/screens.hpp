@@ -37,9 +37,7 @@ struct AppContext {
     std::function<void()> saveSettings;                 // theme or keyboard layout changed
     std::function<void(const std::string&)> setStatus;  // short message at the top of the screen
     std::string* updateStatus = nullptr;
-    std::string* updateUrl = nullptr;
-    std::function<void()> checkUpdates;
-    std::function<void()> openUpdatePage;
+    std::function<void()> updateAction;
     std::function<void(int)> deleteApp;                 // remove app #i, save, refresh the grid
     std::function<void(const std::vector<App>&)> addApps;  // append apps, save, select the first new one
     WallpaperSettings* wallpaper = nullptr;
@@ -69,6 +67,17 @@ public:
 class SettingsScreen : public Screen {
 public:
     explicit SettingsScreen(AppContext& c) : ctx(c) {}
+    void press(Btn b) override;
+    void draw(const Gfx& g, const Theme& theme) const override;
+private:
+    AppContext& ctx;
+    int row = 0;
+};
+
+// Language, input hints, keyboard layout and update controls.
+class GeneralSettingsScreen : public Screen {
+public:
+    explicit GeneralSettingsScreen(AppContext& c) : ctx(c) {}
     void press(Btn b) override;
     void draw(const Gfx& g, const Theme& theme) const override;
 private:
