@@ -220,6 +220,11 @@ static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string&
     std::wstring widePath(static_cast<size_t>(pathLen), L'\0');
     MultiByteToWideChar(CP_UTF8, 0, path.c_str(), -1, widePath.data(), pathLen);
     widePath.pop_back();
+    wchar_t resolvedPath[MAX_PATH]{};
+    const DWORD resolvedLen = SearchPathW(nullptr, widePath.c_str(), nullptr, MAX_PATH,
+                                          resolvedPath, nullptr);
+    if (resolvedLen > 0 && resolvedLen < MAX_PATH)
+        widePath.assign(resolvedPath, resolvedLen);
 
     constexpr int side = 256;
     HICON icon = nullptr;
@@ -323,9 +328,6 @@ int main(int argc, char** argv) {
             }
             if (!iconTex[i]) {
                 std::filesystem::path executable(entries[i].target);
-                if (!executable.has_parent_path() && !entries[i].detail.empty() &&
-                    entries[i].detail != "Start Menu")
-                    executable = std::filesystem::path(entries[i].detail) / executable;
                 iconTex[i] = loadWindowsIconTexture(ren, executable.string(), iconW[i], iconH[i]);
             }
 #else
