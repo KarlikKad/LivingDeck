@@ -131,6 +131,9 @@ installed, you can use it to download only the changed parts of a newer release.
 On Windows, run `LivingDeck-Setup-x64.exe` to install LivingDeck for your user;
 it adds a Start Menu shortcut and offers an optional desktop shortcut. The
 portable ZIP can instead be extracted and run without installation.
+When using Windows Shell Launcher, map LivingDeck's update handoff exit code
+`19524` (`0x4C44`) to **Do nothing**. This lets the detached updater install
+the update before Shell Launcher starts LivingDeck again.
 
 Scripts should wait for the application they start so LivingDeck can keep its
 window hidden until that application exits. In PowerShell, use

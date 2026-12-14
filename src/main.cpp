@@ -11,6 +11,7 @@
 #include <cmath>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <fstream>
 #include <filesystem>
@@ -265,9 +266,121 @@ static SDL_Texture* loadWindowsIconTexture(SDL_Renderer* ren, const std::string&
     if (texture) { w = side; h = side; }
     return texture;
 }
+
+// Shell Launcher can restart its configured shell as soon as it exits. Use a
+// distinct exit code for update handoffs so Shell Launcher can be configured
+// to leave the shell stopped while the detached installer replaces the files.
+static constexpr DWORD kUpdateHandoffExitCode = 0x4C44;
+
+static std::filesystem::path windowsUpdateMarkerPath() {
+    wchar_t localAppData[MAX_PATH]{};
+    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return {};
+    return std::filesystem::path(localAppData) / L"LivingDeck" / L"update.pending";
+}
+
+static bool windowsUpdateHelperIsRunning(const std::filesystem::path& marker) {
+    std::ifstream in(marker);
+    DWORD pid = 0;
+    in >> pid;
+    if (!in || pid == 0) return false;
+    HANDLE helper = OpenProcess(SYNCHRONIZE, FALSE, pid);
+    if (!helper) return false;
+    const bool running = WaitForSingleObject(helper, 0) == WAIT_TIMEOUT;
+    CloseHandle(helper);
+    return running;
+}
+
+static std::wstring quoteWindowsArgument(const std::wstring& value) {
+    std::wstring quoted = L"\"";
+    size_t slashes = 0;
+    for (wchar_t ch : value) {
+        if (ch == L'\\') {
+            ++slashes;
+        } else if (ch == L'"') {
+            quoted.append(slashes * 2 + 1, L'\\');
+            quoted.push_back(ch);
+            slashes = 0;
+        } else {
+            quoted.append(slashes, L'\\');
+            slashes = 0;
+            quoted.push_back(ch);
+        }
+    }
+    quoted.append(slashes * 2, L'\\');
+    quoted.push_back(L'"');
+    return quoted;
+}
+
+static int runWindowsUpdateHelper() {
+    int argc = 0;
+    LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) return 1;
+    if (argc != 5) {
+        LocalFree(argv);
+        return 1;
+    }
+
+    const std::filesystem::path installer(argv[2]);
+    const std::filesystem::path executable(argv[3]);
+    wchar_t* pidEnd = nullptr;
+    const unsigned long parentPid = wcstoul(argv[4], &pidEnd, 10);
+    const bool validPid = parentPid != 0 && pidEnd && *pidEnd == L'\0';
+    LocalFree(argv);
+    if (!validPid) return 1;
+
+    HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, parentPid);
+    if (!parent) return 1;
+    WaitForSingleObject(parent, INFINITE);
+    CloseHandle(parent);
+
+    std::wstring command = quoteWindowsArgument(installer.wstring()) +
+        L" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION process{};
+    DWORD exitCode = 1;
+    if (CreateProcessW(installer.c_str(), command.data(), nullptr, nullptr, FALSE,
+                       CREATE_NO_WINDOW, nullptr, installer.parent_path().c_str(),
+                       &startup, &process)) {
+        CloseHandle(process.hThread);
+        WaitForSingleObject(process.hProcess, INFINITE);
+        GetExitCodeProcess(process.hProcess, &exitCode);
+        CloseHandle(process.hProcess);
+    }
+
+    const std::filesystem::path marker = windowsUpdateMarkerPath();
+    std::error_code ec;
+    if (!marker.empty()) std::filesystem::remove(marker, ec);
+    STARTUPINFOW appStartup{};
+    appStartup.cb = sizeof(appStartup);
+    PROCESS_INFORMATION appProcess{};
+    std::wstring appCommand = quoteWindowsArgument(executable.wstring());
+    if (CreateProcessW(executable.c_str(), appCommand.data(), nullptr, nullptr, FALSE,
+                       0, nullptr, executable.parent_path().c_str(),
+                       &appStartup, &appProcess)) {
+        CloseHandle(appProcess.hThread);
+        CloseHandle(appProcess.hProcess);
+    } else if (exitCode == 0) {
+        return 1;
+    }
+    return static_cast<int>(exitCode);
+}
 #endif
 
 int main(int argc, char** argv) {
+#ifdef _WIN32
+    if (argc > 1 && std::string(argv[1]) == "--apply-update")
+        return runWindowsUpdateHelper();
+    const std::filesystem::path pendingUpdate = windowsUpdateMarkerPath();
+    std::error_code pendingError;
+    if (!pendingUpdate.empty() && std::filesystem::exists(pendingUpdate, pendingError)) {
+        if (windowsUpdateHelperIsRunning(pendingUpdate))
+            return static_cast<int>(kUpdateHandoffExitCode);
+        std::filesystem::remove(pendingUpdate, pendingError);
+    }
+    bool updateHandoffStarted = false;
+#endif
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER) != 0) {
         fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
         return 1;
@@ -517,13 +630,60 @@ int main(int argc, char** argv) {
             std::wstring installer(static_cast<size_t>(pathLen), L'\0');
             MultiByteToWideChar(CP_UTF8, 0, downloadedUpdate.c_str(), -1, installer.data(), pathLen);
             installer.pop_back();
-            const auto launched = reinterpret_cast<INT_PTR>(
-                ShellExecuteW(nullptr, L"open", installer.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
-            if (launched <= 32) {
+
+            const auto marker = windowsUpdateMarkerPath();
+            std::error_code markerError;
+            std::filesystem::create_directories(marker.parent_path(), markerError);
+            if (markerError) {
                 setStatus(localizeText("Could not start the update installer"));
                 return;
             }
-            updateStatus = "Starting the update installer";
+            {
+                std::ofstream out(marker, std::ios::trunc);
+                out << "pending\n";
+                if (!out) {
+                    setStatus(localizeText("Could not start the update installer"));
+                    return;
+                }
+            }
+
+            wchar_t executable[MAX_PATH]{};
+            const DWORD executableLength = GetModuleFileNameW(nullptr, executable, MAX_PATH);
+            if (executableLength == 0 || executableLength >= MAX_PATH) {
+                std::filesystem::remove(marker, markerError);
+                setStatus(localizeText("Could not start the update installer"));
+                return;
+            }
+            const std::wstring appPath(executable, executableLength);
+            const std::wstring installerPath(installer);
+            const std::wstring pid = std::to_wstring(GetCurrentProcessId());
+            std::wstring command = quoteWindowsArgument(appPath) + L" --apply-update " +
+                quoteWindowsArgument(installerPath) + L" " + quoteWindowsArgument(appPath) +
+                L" " + pid;
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION helper{};
+            if (!CreateProcessW(appPath.c_str(), command.data(), nullptr, nullptr, FALSE,
+                                CREATE_NO_WINDOW, nullptr, nullptr, &startup, &helper)) {
+                std::filesystem::remove(marker, markerError);
+                setStatus(localizeText("Could not start the update installer"));
+                return;
+            }
+            CloseHandle(helper.hThread);
+            {
+                std::ofstream out(marker, std::ios::trunc);
+                out << helper.dwProcessId << '\n';
+                if (!out) {
+                    TerminateProcess(helper.hProcess, 1);
+                    CloseHandle(helper.hProcess);
+                    std::filesystem::remove(marker, markerError);
+                    setStatus(localizeText("Could not start the update installer"));
+                    return;
+                }
+            }
+            CloseHandle(helper.hProcess);
+            updateStatus = "Installing update";
+            updateHandoffStarted = true;
             running = false;
 #else
             const char* appImage = std::getenv("APPIMAGE");
@@ -1275,5 +1435,8 @@ int main(int argc, char** argv) {
     SDL_DestroyRenderer(ren);
     SDL_DestroyWindow(win);
     SDL_Quit();
+#ifdef _WIN32
+    if (updateHandoffStarted) return static_cast<int>(kUpdateHandoffExitCode);
+#endif
     return 0;
 }
